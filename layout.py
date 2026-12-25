@@ -41,12 +41,12 @@ def face(row,mode):
     return re.sub(r'{{(.*?)}}',lambda m:escape(str(v[m[1]])),source.replace("#ffffff",dim("#ffffff")))
 
 @contextmanager
-def renderer():
+def renderer(scale=4):
     from playwright.sync_api import sync_playwright
     font=base64.b64encode(Path(os.environ['LDSIGN_CN']).read_bytes()).decode()
     with sync_playwright() as pw:
         b=pw.chromium.launch(channel='msedge',headless=True)
-        page=b.new_page(viewport={'width':256,'height':136})
+        page=b.new_page(viewport={'width':256,'height':136},device_scale_factor=scale)
         page.set_content("<style>@font-face{font-family:'HarmonyOS Sans SC';font-weight:700;src:url(data:font/ttf;base64,"+font+")}body{margin:0}</style><svg width='256' height='136'></svg>")
         page.evaluate("async()=>{if(!(await document.fonts.load('700 30px \"HarmonyOS Sans SC\"')).length)throw Error('font')}")
         def render(row,path):
@@ -54,7 +54,20 @@ def renderer():
             svg='<g transform="translate(0 -64)">'+face(row,front)+'</g>'+face(row,back)
             svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('606060 909498 b1b7bd d7dbdd 9e6f11 ebB522 59616c ebebeb'.split()))
             page.evaluate('(s)=>document.querySelector("svg").innerHTML=s',svg)
-            from palette import indexed
-            path.write_bytes(indexed(page.screenshot()))
+            from palette import sign_png
+            raw=page.screenshot()
+            if scale!=1:
+                from io import BytesIO
+                from PIL import Image
+                src=Image.open(BytesIO(raw)).convert('RGB')
+                assert src.size==(256*scale,136*scale)
+                out=Image.new('RGB',(256,136))
+                for y,h in [(0,64),(64,64),(128,8)]:
+                    region=src.crop((0,y*scale,256*scale,(y+h)*scale))
+                    out.paste(region.resize((256,h),Image.Resampling.LANCZOS if h==64 else Image.Resampling.NEAREST),(0,y))
+                buf=BytesIO()
+                out.save(buf,'PNG')
+                raw=buf.getvalue()
+            path.write_bytes(sign_png(raw))
         yield render
         b.close()

@@ -72,7 +72,6 @@ with renderer() as render:
     with Image.open(T/'custom_e.png') as base:
         pole.paste(base.convert('RGB').crop((0,128,256,136)),(0,128))
     pole.quantize(8).save(T/'pole.png',optimize=True)
-    for i,row in enumerate(json.loads(ORDER.read_bytes())):
-        render(row,T/f'ldy_{i}.png')
-    for k,row in [('nanshuncheng',['南顺城路','NANSHUNCHENG LU','e']),('qingniannan',['青年南大街','QINGNIANNAN DAJIE','n'])]:
-        render(row,T/(k+'.png'))
+
+from redraw import redraw
+redraw()

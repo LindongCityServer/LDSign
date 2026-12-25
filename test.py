@@ -70,10 +70,16 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
     for k,a in paths.items():
         im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
         color=getrgb(dim(COLORS[AXES.index(a)]))
+        # The 4x resampling kernel also covers the sharp color/white transition.
+        scale=1 if k.startswith('custom_') else 4
+        strip=Image.new('RGB',(1,64*scale),color)
+        strip.paste((235,235,235),(0,44*scale,1,64*scale))
+        strip=strip.resize((1,64),Image.Resampling.LANCZOS)
         for y in [0,64]:
             assert all(im.getpixel((x,y))==color for x in range(256)),k
-            assert all(im.getpixel((x,y+j))==color for x in (0,255) for j in range(44)),k
-            assert im.getpixel((0,y+44))==(235,235,235)
+            for j in range(64):
+                for x in (0,255):
+                    assert max(abs(c-d) for c,d in zip(im.getpixel((x,y+j)),strip.getpixel((0,j))))<=16,(k,j)
         assert im.getpixel((8,132))==(96,96,96)
         assert im.getpixel((40,132))==(144,148,152)
     for key in ('head','live'):

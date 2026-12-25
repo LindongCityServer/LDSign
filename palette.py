@@ -59,3 +59,22 @@ if __name__=='__main__':
         after+=len(result)
         p.write_bytes(result)
     print(total,after,exact,peak)
+
+
+def sign_png(raw):
+    # 9 coverage levels including the base and shared white, 7 hardware colors.
+    im=Image.open(BytesIO(raw)).convert('RGB')
+    base=im.getpixel((8,6))
+    ramp=[tuple(round((v*(8-i)+235*i)/8) for v in base) for i in range(9)]
+    ref=Image.new('P',(1,1))
+    ref.putpalette(bytes(v for c in ramp for v in c))
+    out=Image.new('P',im.size)
+    colors=ramp+[im.getpixel((32*i,132)) for i in range(7)]
+    out.putpalette(bytes(v for c in colors for v in c))
+    face=im.crop((0,0,256,128)).quantize(palette=ref,dither=Image.Dither.NONE)
+    out.paste(face,(0,0))
+    for i in range(8):
+        out.paste(9+i if i<7 else 8,(32*i,128,32*i+32,136))
+    dst=BytesIO()
+    out.save(dst,'PNG',bits=4,optimize=True)
+    return dst.getvalue()
