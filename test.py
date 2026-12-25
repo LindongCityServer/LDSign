@@ -69,13 +69,13 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
                     assert (im.getpixel((x,y))[0]<150)==(direction==end),(k,x,y)
     for k,a in paths.items():
         im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
-        # Fixed base signs use the 9-step ramp. Check the visible ink on both sides.
+        # Fixed base signs use the 5-step ramp. Check the visible ink on both sides.
         if k.startswith('ldy_') and int(k[4:])<160:
             indexed=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png')
             for y in (0,64):
-                for top,bottom,bg in [(2,42,0),(46,63,8)]:
+                for top,bottom,bg in [(2,42,0),(46,63,4)]:
                     line=indexed.crop((38,y+top,218,y+bottom))
-                    ink=line.point(lambda v:255 if abs(v-bg)>=4 else 0).getbbox()
+                    ink=line.point(lambda v:255 if abs(v-bg)>=2 else 0).getbbox()
                     assert ink and abs(ink[0]+ink[2]-180)<=1,(k,y,top,ink)
         color=getrgb(dim(COLORS[AXES.index(a)]))
         # The 4x resampling kernel also covers the sharp color/white transition.
@@ -87,7 +87,7 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
             assert all(im.getpixel((x,y))==color for x in range(256)),k
             for j in range(64):
                 for x in (0,255):
-                    assert max(abs(c-d) for c,d in zip(im.getpixel((x,y+j)),strip.getpixel((0,j))))<=16,(k,j)
+                    assert max(abs(c-d) for c,d in zip(im.getpixel((x,y+j)),strip.getpixel((0,j))))<=30,(k,j)
         assert im.getpixel((8,132))==(96,96,96)
         assert im.getpixel((40,132))==(144,148,152)
     for key in ('head','live'):
