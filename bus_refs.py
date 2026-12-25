@@ -1,5 +1,5 @@
-"""Read persisted references from a stopped world's private snapshot."""
-import json,re,shutil,sys,tempfile,struct,warnings
+"""Read persisted references from a stopped world, without copying it."""
+import json,re,sys,struct,warnings
 from pathlib import Path
 
 def palette_refs(v,nb):
@@ -38,9 +38,9 @@ def scan(server,world,replaced):
         pending=[]
         blocks={}
         replacements={}
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent/'dist') as tmp,warnings.catch_warnings():
+        with warnings.catch_warnings():
             warnings.simplefilter('ignore',FutureWarning)
-            db=leveldb.LevelDB(str(shutil.copytree(source,Path(tmp)/'db').resolve()))
+            db=leveldb.LevelDB(str(source.resolve()),create_if_missing=False)
             chunks=0
             try:
                 for k,v in db.items():
@@ -64,7 +64,7 @@ def scan(server,world,replaced):
                                     dim={'minecraft:overworld':0,'minecraft:nether':1,'minecraft:the_end':2}.get(obj['dim'])
                                     replacements[dim,loc['x'],loc['y'],loc['z']]=obj['row']
                             if not pending:raise ValueError('unknown pending format')
-            finally:db.close()
+            finally:db.close(compact=False)
             if not chunks:raise ValueError('no subchunks')
         from bus import load
         state=load()

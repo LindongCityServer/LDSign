@@ -4,7 +4,7 @@
 
 停服备份后，将 LDSign-Bus-Offline-1.15.zip 解压至 LDSignOffline。补丁不包含道路 order.json、路牌贴图、字体或 Python，沿用原 1.10 编译环境、engine/cn.ttf 和 Pillow。首次运行从 LD Core 的线路缓存生成公交索引。已有公交索引的服务器保留原 compiler/dist/bus，不能用另一份覆盖。首次升级请通过原离线启动器同步世界包，不要用演示包覆盖已有道路索引。
 
-LD Core 在运行期间更新 mods/LDPublicData/lines.json。boot.py 在下次开服前读取该缓存及 logs/console-latest.log 中的 LDSIGN_BUS 记录。首次无缓存时没有新站点可选。保留 compiler/dist/bus 及其 index.json，和道路索引一起备份。原始快照仅含 name 和 stations，单一走向的线路按 LD Core 规则反转补齐返程，多记录同名线路按缓存站序列出。仅排除数字号线，缓存无交通分类。没有班次时以横线表示。
+LD Core 在运行期间更新 mods/LDPublicData/lines.json。boot.py 在下次开服前读取该缓存及 logs/console-latest.log 中的 LDSIGN_BUS 记录。已保存在世界中的待处理请求也会参与编译，日志轮换后无需再次提交。首次无缓存时没有新站点可选。保留 compiler/dist/bus 及其 index.json，和道路索引一起备份。原始快照仅含 name 和 stations，单一走向的线路按 LD Core 规则反转补齐返程，多记录同名线路按缓存站序列出。仅排除数字号线，缓存无交通分类。没有班次时以横线表示。
 
 ## 游戏内
 
@@ -18,4 +18,4 @@ LD Core 在运行期间更新 mods/LDPublicData/lines.json。boot.py 在下次�
 
 线路卡、公益标语和牌头分别按像素及调色板去重，杆件使用公共色板。按钮用 DDUI imageDetails 绑定资源包图标。两栏站名分别计算行距，只有一行时居中。
 
-启动器须在停服后运行。自动清理需要与启动器 Python 匹配的 leveldb 和 amulet_nbt，扫描期间需有可容纳世界 db 副本的临时空间。扫描失败时保留全部索引。程序保留默认方块、存档引用和本轮排队配置，删除无引用贴图，保留槽位历史以便以后重新生成。备份不参与清理。升级已有站牌服务器时请保留现有 compiler/dist/bus。站牌图标随资源包更新。
+启动器须在停服后运行。自动清理需要与启动器 Python 匹配的 leveldb 和 amulet_nbt，只在停服后打开现有世界数据库，退出时不请求压缩。扫描失败时保留全部索引。程序保留默认方块、存档引用和本轮排队配置，删除无引用贴图，保留槽位历史以便以后重新生成。备份不参与清理。升级已有站牌服务器时请保留现有 compiler/dist/bus。站牌图标随资源包更新。
