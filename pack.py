@@ -47,7 +47,7 @@ def build():
         block = data["minecraft:block"]
         slots = list(range(min(8, len(roads) - start)))
         block["description"] = {
-            "identifier": f"ldsy:road{start // 8}", "states": {"ldsy:slot": slots if len(slots)>1 else [0,1]}
+            "identifier": f"ldsy:road{start // 8}", "menu_category":{"category":"none"}, "states": {"ldsy:slot": slots if len(slots)>1 else [0,1]}
         }
         block["components"].update(components(start, roads))
         block["permutations"] = [

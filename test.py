@@ -13,21 +13,40 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(ROOT/'dist/LDSign-Gly
 import assert from 'node:assert/strict'
 import {compose} from './BP/scripts/compose.js'
 import {roads} from './BP/scripts/index.js'
-for(const [name,py] of Object.entries({'临东大道':'LIN DONG DA DAO','重庆路':'CHONG QING LU','音乐街':'YIN YUE JIE','长安街':'CHANG AN JIE'}))
- assert.equal(compose(name).py,py)
-for(const s of ['','路','A路','龘路','一二三四五六七'])assert.ok(compose(s).error)
-for(const [s] of roads)if(s.length>=2&&s.length<=6)assert.equal(compose(s).slots.length,s.length)
+for(const [name,py] of Object.entries({
+ '临东大街':'LINDONG DAJIE','临东路':'LINDONG LU','复兴门内大街':'FUXINGMENNEI DAJIE',
+ '建业街':'JIANYE JIE','临东大马路':'LINDONG DAMALU','临东大道':'LINDONG DADAO',
+ '临东巷':'LINDONG XIANG','临东304巷':'LINDONG 304 XIANG','南五马路':'NANWU MALU'
+}))assert.equal(compose(name).py,py)
+for(const s of ['','路'.repeat(25)])assert.ok(compose(s).error)
+for(const s of ['路','A路','龘路','临东'.repeat(12),'Airport Rd.'])assert.equal(compose(s).slots.length,s.length)
+for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
 """], cwd=tmp, check=True)
     (Path(tmp)/'BP/scripts/ui-test.mjs').write_bytes((ROOT/'ui-test.mjs').read_bytes())
     subprocess.run(['node','BP/scripts/ui-test.mjs'],cwd=tmp,check=True)
     models=json.loads(z.read('RP/models/entity/label.geo.json'))['minecraft:geometry']
-    for axis in range(2):
-        for length in range(2,7):
-            slots=[models[16*(11*axis+6+2*i-length)+1]['bones'][0] for i in range(length)]
-            dim=2 if axis else 0
-            assert all(b['cubes'][0]['size'][dim]==3.12 for b in slots)
-            assert all(b['cubes'][0]['size'][2-dim]==.04 for b in slots)
-            for a,b in zip(slots,reversed(slots)):
-                assert a['cubes'][0]['origin'][dim]==b['cubes'][1]['origin'][dim]
-    assert len(models)==446
-print('OK')
+    assert len(models)==832
+    for m in models:
+        front,back=m['bones']
+        for bone in (front,back):
+            cube=bone['cubes'][0]
+            side,uv=next(iter(cube['uv'].items()))
+            assert uv['uv_size']==([-32,32] if side in ('east','west') else [32,32])
+            assert 0<=uv['uv'][0]+uv['uv_size'][0]<=m['description']['texture_width']
+    from layout import fit
+    assert fit('南五马路','roadName')==(9,1)
+    assert fit('路'*24,'roadName')==(0,.228)
+    assert fit('W'*32,'roadNamePinyin')==(0,.634)
+    categories=json.loads(z.read('BP/item_catalog/crafting_item_catalog.json'))['minecraft:crafting_items_catalog']['categories']
+    group,=categories[0]['groups']
+    visible=set()
+    for n in z.namelist():
+        if n.endswith('.png'):assert z.read(n)[25]==3,n
+        if n.startswith('BP/blocks/'):
+            desc=json.loads(z.read(n))['minecraft:block']['description']
+            menu=desc['menu_category']
+            if menu['category']!='none':
+                assert menu['group']==group['group_identifier']['name']
+                visible.add(desc['identifier'])
+    assert visible==set(group['items'])=={'ldsy:pole','ldsy:custom_e','ldsy:custom_n','ldsy:custom_be'}
+    print('OK')

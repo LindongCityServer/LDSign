@@ -6,7 +6,7 @@ const custom=b=>b.typeId.startsWith('ldsy:custom_')
 function labels(b){
  return b.dimension.getEntities({type:'ldsy:label',location:b.center(),maxDistance:0.35})
 }
-const alphabet=" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-'&/"
+
 const styles=['e','n','be','bn']
 const keyOf=(name,en,a)=>JSON.stringify([name,en,a])
 const index=new Map(roads.map((r,i)=>[keyOf(...r),i]))
@@ -19,21 +19,35 @@ function writeName(b,name,axis,slots,en){
  try{
   label.setRotation({x:0,y:0})
   label.setDynamicProperty('ldsy:name',name)
-  label.setProperty('ldsy:length',slots.length)
   label.setProperty('ldsy:axis',Number(axis.endsWith('n')))
   label.setDynamicProperty('ldsy:en',en)
   label.setProperty('ldsy:color',Math.min(2,styles.indexOf(axis)))
-  label.setProperty('ldsy:count',en.length)
-  for(let i=0;i<en.length;i+=2){
-   label.setProperty('ldsy:t'+i/2,alphabet.indexOf(en[i])+64*alphabet.indexOf(en[i+1]??' '))
+  const live=!slots.includes(0)&&/^[ -~]+$/.test(en)
+  label.setProperty('ldsy:length',live?slots.length:0)
+  label.setProperty('ldsy:count',live?en.length:0)
+  if(live){
+   for(let i=0;i<slots.length;i+=2)label.setProperty('ldsy:c'+i/2,slots[i]+4096*(slots[i+1]??0))
+   for(let i=0;i<en.length;i+=3){
+    let value=0
+    for(let j=0;j<3;j++)value+=((en.charCodeAt(i+j)||32)-32)*128**j
+    label.setProperty('ldsy:t'+i/3,value)
+   }
   }
-  slots.forEach((id,i)=>label.setProperty('ldsy:g'+i,id))
   b.setPermutation(BlockPermutation.resolve('ldsy:custom_'+axis))
  }catch(e){label.remove();throw e}
  old.forEach(e=>e.remove())
  queue(name,en,axis)
 }
+function setFoot(b){
+ if(b?.typeId!=='ldsy:pole')return
+ const foot=b.below()?.typeId!=='ldsy:pole'
+ if(b.permutation.getState('ldsy:foot')!==foot)b.setPermutation(b.permutation.withState('ldsy:foot',foot))
+}
+world.afterEvents.playerPlaceBlock.subscribe(({block})=>{
+ if(block.typeId==='ldsy:pole'){setFoot(block);setFoot(block.above())}
+})
 world.afterEvents.playerBreakBlock.subscribe(({block,brokenBlockPermutation})=>{
+ if(brokenBlockPermutation.type.id==='ldsy:pole')setFoot(block.above())
  if(brokenBlockPermutation.type.id.startsWith('ldsy:custom_'))labels(block).forEach(e=>e.remove())
 })
 world.afterEvents.entityLoad.subscribe(({entity})=>{
@@ -51,7 +65,7 @@ world.afterEvents.entityLoad.subscribe(({entity})=>{
   else if(en)queue(name,en,axis)
   else{
    const result=compose(name)
-   if(result.slots)writeName(b,name,axis,result.slots,result.py.replace(/ /g,'').slice(0,24))
+   if(result.slots)writeName(b,name,axis,result.slots,result.py||name)
   }
  })
 })
@@ -78,13 +92,14 @@ function select(b,i){
 }
 async function show(p,b){
  if(!valid(p,b))return
+ setFoot(b.below(2))
  const original=b.permutation,old=current(b)
- const f=new CustomForm(p,'临东路牌')
+ const f=new CustomForm(p,'编辑路牌')
  const style=new ObservableNumber(styles.indexOf(old[2]),{clientWritable:true})
  const axis=()=>styles[style.getData()]
  const input=new ObservableString(custom(b)?old[0]:'',{clientWritable:true})
  const english=new ObservableString(old[1]||'',{clientWritable:true})
- let previousName=old[0],autoEnglish=old[1]||''
+ let previousName=old[0],autoEnglish=compose(old[0]).py||''
  const showEnglish=new ObservableBoolean(custom(b))
  const status=new ObservableString(''),switchLabel=new ObservableString('')
  const canPrev=new ObservableBoolean(false),canNext=new ObservableBoolean(false)
@@ -93,19 +108,19 @@ async function show(p,b){
  let editing=custom(b),page=0,closed=false,query='',draft=old[0]
  function proposal(){
   const name=input.getData().trim()
-  const typed=english.getData().trim().toUpperCase()
-  const id=typed&&typed!==autoEnglish?index.get(keyOf(name,typed,axis())):roads.findIndex(([n,,a])=>n===name&&a===axis())
-  if(id>=0)return {id,name,py:roads[id][1]}
   const result=compose(name)
   if(result.error)return result
-  const py=typed||result.py.replace(/ /g,'')
-  if(py.length>24||Array.from(py).some(c=>!alphabet.includes(c)))return {error:'英文限 24 位，请使用字母、数字或常用标点'}
-  return {id:-1,name,slots:result.slots,py}
+  const py=english.getData().trim()
+  if(!py)return {error:'填写道路副名称，可用拼音或英文。'}
+  if(py.length>32)return {error:'副名称最多 32 个字符，请缩短后再保存。'}
+  if(/[\x00-\x1f]/.test(name+py))return {error:'请将每个名称写在一行。'}
+  const id=index.get(keyOf(name,py,axis()))??-1
+  return {id,name,slots:result.slots,py,deferred:result.slots.includes(0)||!/^[ -~]+$/.test(py)}
  }
  function apply(id){
   if(closed||![0,1,2,3].includes(style.getData()))return
   if(!valid(p,b)||(custom(b)&&keyOf(...current(b))!==keyOf(...old))||!b.permutation.matches(original.type.id,original.getAllStates())){
-   status.setData('路牌或权限已变动，请重新打开')
+   status.setData('未保存。请靠近完整路牌，确认编辑权限后重新打开。')
    return
   }
   if(editing){
@@ -124,17 +139,17 @@ async function show(p,b){
  function redraw(){
   if(closed)return
   showEnglish.setData(editing)
-  switchLabel.setData(editing?'返回预设':'自定义路名')
+  switchLabel.setData(editing?'从预设选择':'自己填写路名')
   const hits=[],q=normal(input.getData().slice(0,64))
   if(!editing)names.forEach((n,i)=>{if(roads[i][2]===axis()&&n.includes(q))hits.push(i)})
   const pages=Math.max(1,Math.ceil(hits.length/3))
   page=Math.max(0,Math.min(page,pages-1))
   if(editing){
    const r=proposal()
-   status.setData(r.error||(r.name+'  ·  '+(r.id>=0?'使用预设':'下次重启固化')+'\n'+r.py))
+   status.setData(r.error||(r.id>=0?'已有同款，保存后立即换牌。':r.deferred?'此字形需重启后显示。保存后暂时显示空白牌。':'保存后立即显示，重启后加入预设。'))
    ready.setData(!r.error)
   }else{
-   status.setData(hits.length?'预设  '+(page+1)+' / '+pages:'该方向无匹配，可切换款式或自定义')
+   status.setData(hits.length?'点选即可换牌　'+(page+1)+' / '+pages:'没有匹配的预设。换个款式，或自己填写路名。')
    ready.setData(false)
   }
   slots.forEach((v,k)=>{
@@ -150,33 +165,33 @@ async function show(p,b){
  const prompt=new ObservableString('')
  function refresh(){
   page=0
-  prompt.setData(editing?'路名（2 至 6 字，可含数字）':'搜索路名或拼音')
+  prompt.setData(editing?'道路主名称（最多 24 字）':'搜索路名或拼音')
   redraw()
  }
  f.textField(prompt,input)
- f.textField('英文（留空自动拼音）',english,{visible:showEnglish})
+ f.textField('道路副名称（最多 32 字，可改写拼音）',english,{visible:showEnglish})
  f.label(status)
- f.button('应用',()=>apply(),{visible:ready})
+ f.button('保存路牌',()=>apply(),{visible:ready})
  for(const v of slots)f.button(v.label,()=>apply(v.id),{visible:v.visible})
  f.button(switchLabel,()=>{
   if(editing)draft=input.getData()
   else{
    query=input.getData()
-   if(query.trim()&&!compose(query.trim()).error){draft=query.trim();english.setData('')}
+   if(query.trim()&&!compose(query.trim()).error){draft=query.trim();previousName='';english.setData('')}
   }
   editing=!editing
   input.setData(editing?draft:query)
   refresh()
  })
- f.multiButtonRow([{label:'上页',onClick:()=>{page--;redraw()},options:{visible:canPrev}},{label:'取消',onClick:()=>{closed=true;f.close()}},{label:'下页',onClick:()=>{page++;redraw()},options:{visible:canNext}}])
+ f.multiButtonRow([{label:'上一页',onClick:()=>{page--;redraw()},options:{visible:canPrev}},{label:'取消',onClick:()=>{closed=true;f.close()}},{label:'下一页',onClick:()=>{page++;redraw()},options:{visible:canNext}}])
  english.subscribe(redraw)
  input.subscribe(()=>{
   const name=input.getData().trim()
   if(editing&&previousName!==name){
    previousName=name
-   const generated=compose(name).py?.replace(/ /g,'')??''
+   const generated=compose(name).py??''
    if(!english.getData()||english.getData()===autoEnglish){
-    autoEnglish=generated.length<=24?generated:''
+    autoEnglish=generated.length<=32?generated:''
     english.setData(autoEnglish)
    }
   }

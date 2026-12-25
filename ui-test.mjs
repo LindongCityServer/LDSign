@@ -18,12 +18,12 @@ class Form {
  multiButtonRow(items){this.nav=items}
  show(){return new Promise(resolve=>this.close=resolve)}
 }
-const world={afterEvents:{playerBreakBlock:{subscribe(){}},entityLoad:{subscribe(){}}}}
+const world={afterEvents:{playerPlaceBlock:{subscribe(){}},playerBreakBlock:{subscribe(){}},entityLoad:{subscribe(){}}}}
 const source=readFileSync(new URL('./main.js',import.meta.url),'utf8').split('world.beforeEvents')[0].replace(/^import .*$/gm,'')
 const show=Function('roads','compose','world','CustomForm','ObservableNumber','ObservableString','ObservableBoolean','BlockPermutation',source+'\nreturn show')(roads,compose,world,Form,Value,Value,Value,{resolve:id=>id})
 const dimension={spawnEntity:()=>({setRotation(){},setProperty(){},setDynamicProperty(){}})}
 const p={dimension,isValid:true,hasTag:()=>true,location:{x:0,y:0,z:0}}
-const b={dimension,x:0,y:0,z:0,typeId:'ldsy:nanshuncheng',isValid:true,below:()=>({typeId:'ldsy:pole'}),center:()=>p.location,
+const b={dimension,x:0,y:0,z:0,typeId:'ldsy:nanshuncheng',isValid:true,below:()=>({typeId:'ldsy:pole',below:()=>null,permutation:{getState:()=>true}}),center:()=>p.location,
  permutation:{type:{},getAllStates(){},matches:()=>true},setPermutation(id){this.result=id}}
 for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['星河路',1,/^ldsy:custom_n$/],['星河路',0,/^ldsy:custom_e$/],['临东路',3,/^ldsy:road/],['星河路',2,/^ldsy:custom_be$/]]){
  const task=show(p,b)
@@ -35,6 +35,9 @@ for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['星河路',1,/
  assert.equal(form.buttons[0].opt.visible.getData(),false)
  form.input.setData(name)
  assert.equal(form.buttons[0].opt.visible.getData(),true)
+ form.english.setData('A'.repeat(33))
+ assert.equal(form.buttons[0].opt.visible.getData(),false)
+ form.english.setData(compose(name).py)
  form.buttons[0].click()
  await task
  assert.match(b.result,expected)

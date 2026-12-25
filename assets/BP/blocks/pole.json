@@ -5,10 +5,21 @@
    "identifier": "ldsy:pole",
    "menu_category": {
     "category": "construction"
+   },
+   "states": {
+    "ldsy:foot": [
+     false,
+     true
+    ]
    }
   },
   "components": {
-   "minecraft:geometry": "geometry.ldsy_pole",
+   "minecraft:geometry": {
+    "identifier": "geometry.ldsy_pole",
+    "bone_visibility": {
+     "foot": "q.block_state('ldsy:foot')"
+    }
+   },
    "minecraft:material_instances": {
     "*": {
      "texture": "ldsy_pole",
