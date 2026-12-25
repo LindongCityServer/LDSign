@@ -1,0 +1,1 @@
+execute if block ~ ~ ~ air if block ~ ~1 ~ air if block ~ ~2 ~ air run function ldsy_parts/qingniannan

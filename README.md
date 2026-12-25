@@ -1,0 +1,24 @@
+# LDSign 1.1.0
+
+Minecraft 基岩版沈阳式三格双面路牌。东西向蓝底，南北向绿底。124 个路名对应 156 个牌面，每组最多 8 个状态，共 20 组。脚本监听交互事件，无需逐刻扫描。
+
+## 构建
+
+在项目根目录执行 `python pack.py`，输出 `dist/LDSign-DDUI.mcaddon`。使用 Python 3.12 标准库，无需联网或安装依赖。可用 Node.js 26 执行 `node --check main.js` 检查语法。
+
+`assets/BP` 和 `assets/RP` 保存基础包和定稿 PNG。构建会收录 assets 中的所有文件，请保持目录干净。脚本按 order.json 生成脚本索引、方块和纹理表，校验函数路径、纹理引用、JSON 和压缩包完整性。固定文件顺序和时间戳，同一 Python 与 zlib 环境可重复构建。
+
+每条记录为 [中文名, 拼音, e 或 n]。序号 i 对应 ldy_i.png、方块 road⌊i/8⌋ 和状态 i%8。为兼容存档只在末尾追加，并同步提供双面 PNG。修改文字不会自动重绘贴图。本项目使用现成牌面，不需要原始 SVG、浏览器或拼音库。
+
+## 安装与验收
+
+目标为 Windows BDS 1.26.60.6，依赖 @minecraft/server 2.11.0 和 @minecraft/server-ui 2.4.0-beta。请在开启 Beta APIs 的测试世界中使用。
+
+1. 客户端打开 mcaddon 导入，同时启用行为包和资源包。手动部署到独立测试 BDS 时，将压缩包中的 BP 和 RP 分别解压到 behavior_packs 和 resource_packs 下的独立子目录。将对应 manifest.json 的 header.uuid 和 header.version 作为 pack_id 和 version 加入测试世界的 world_behavior_packs.json 和 world_resource_packs.json，保留已有条目。与旧版 UUID 相同，避免同时加载两份。
+2. 用有命令权限的玩家执行 `/tag @s add ldsign.edit`。在平地执行 `/execute positioned ~2 ~ ~ run function ldsy_nanshuncheng`，另选位置执行 `/execute positioned ~-2 ~ ~ run function ldsy_qingniannan`。两处都需要连续三格空气。直接运行 `/function ldsy_nanshuncheng` 则以执行位置为底部。
+3. 检查两面及方向。近距离空手或持物右键杆或牌头，输入中文或拼音，每页三条。测试翻页、取消和点选，重进世界确认牌面保留。执行 `/tag @s remove ldsign.edit` 后确认无法再打开编辑器。
+4. 旧版 BDS 已验证表单下发和关闭，搜索与选择由脚本代填，真实客户端点击仍待验证。备用笔画组合模式有镜像反馈。
+
+## 许可与来源
+
+本项目原创代码按 [MIT](LICENSE) 授权。沈阳式模板来自[雨城通道路素材工具](https://yct.shangxiaoguan.top/services/road-materials)，牌面 PNG 沿用实验版基于该模板的渲染结果。路名、方向和拼音表沿用临东项目路名索引及实验版排序。模板、衍生图像和路名数据不纳入代码 MIT 授权，未核实其再分发许可。对外发布或商用前请另行确认相关权利或替换素材。

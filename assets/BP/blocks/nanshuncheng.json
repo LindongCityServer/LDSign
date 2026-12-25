@@ -1,0 +1,49 @@
+{
+ "format_version": "1.26.60",
+ "minecraft:block": {
+  "description": {
+   "identifier": "ldsy:nanshuncheng",
+   "menu_category": {
+    "category": "construction"
+   }
+  },
+  "components": {
+   "minecraft:geometry": "geometry.ldsy_head",
+   "minecraft:material_instances": {
+    "*": {
+     "texture": "ldsy_nanshuncheng",
+     "render_method": "opaque"
+    }
+   },
+   "minecraft:selection_box": {
+    "origin": [
+     -8,
+     6,
+     -1
+    ],
+    "size": [
+     16,
+     10,
+     2
+    ]
+   },
+   "minecraft:collision_box": [
+    {
+     "origin": [
+      -8,
+      6,
+      -1
+     ],
+     "size": [
+      16,
+      10,
+      2
+     ]
+    }
+   ],
+   "minecraft:destructible_by_mining": {
+    "seconds_to_destroy": 0.6
+   }
+  }
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "format_version": "1.26.60",
+ "minecraft:block": {
+  "description": {
+   "identifier": "ldsy:pole",
+   "menu_category": {
+    "category": "construction"
+   }
+  },
+  "components": {
+   "minecraft:geometry": "geometry.ldsy_pole",
+   "minecraft:material_instances": {
+    "*": {
+     "texture": "ldsy_pole",
+     "render_method": "opaque"
+    }
+   },
+   "minecraft:selection_box": {
+    "origin": [
+     -1,
+     0,
+     -1
+    ],
+    "size": [
+     2,
+     16,
+     2
+    ]
+   },
+   "minecraft:collision_box": [
+    {
+     "origin": [
+      -1,
+      0,
+      -1
+     ],
+     "size": [
+      2,
+      16,
+      2
+     ]
+    }
+   ],
+   "minecraft:destructible_by_mining": {
+    "seconds_to_destroy": 0.6
+   }
+  }
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "format_version": 2,
+ "header": {
+  "name": "LDSign DDUI RP",
+  "description": "Road signs \u00b7 3 blocks",
+  "uuid": "cbb6be12-6b37-4448-9522-662cd94aa301",
+  "version": [
+   1,
+   1,
+   0
+  ],
+  "min_engine_version": [
+   1,
+   26,
+   60
+  ]
+ },
+ "modules": [
+  {
+   "type": "resources",
+   "uuid": "cbb6be12-6b37-4448-9522-662cd94aa311",
+   "version": [
+    1,
+    0,
+    0
+   ]
+  }
+ ],
+ "dependencies": []
+}

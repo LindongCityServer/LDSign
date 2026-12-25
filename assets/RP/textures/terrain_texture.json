@@ -1,0 +1,21 @@
+{
+ "resource_pack_name": "ldsy",
+ "texture_name": "atlas.terrain",
+ "texture_data": {
+  "ldsy_pole": {
+   "textures": "textures/blocks/pole"
+  },
+  "ldsy_nanshuncheng": {
+   "textures": "textures/blocks/nanshuncheng"
+  },
+  "ldsy_qingniannan": {
+   "textures": "textures/blocks/qingniannan"
+  },
+  "ldsy_live": {
+   "textures": "textures/blocks/live"
+  },
+  "ldsy_live_ns": {
+   "textures": "textures/blocks/live_ns"
+  }
+ }
+}

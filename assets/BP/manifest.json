@@ -1,0 +1,58 @@
+{
+ "format_version": 2,
+ "header": {
+  "name": "LDSign DDUI BP",
+  "description": "Road signs \u00b7 3 blocks",
+  "uuid": "cbb6be12-6b37-4448-9522-662cd94aa300",
+  "version": [
+   1,
+   1,
+   0
+  ],
+  "min_engine_version": [
+   1,
+   26,
+   60
+  ]
+ },
+ "modules": [
+  {
+   "type": "data",
+   "uuid": "cbb6be12-6b37-4448-9522-662cd94aa310",
+   "version": [
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "type": "script",
+   "language": "javascript",
+   "entry": "scripts/main.js",
+   "uuid": "41c9be0e-fe19-4e56-a216-32bc0be25e95",
+   "version": [
+    1,
+    0,
+    0
+   ]
+  }
+ ],
+ "dependencies": [
+  {
+   "uuid": "cbb6be12-6b37-4448-9522-662cd94aa301",
+   "version": [
+    1,
+    1,
+    0
+   ]
+  },
+  {
+   "module_name": "@minecraft/server",
+   "version": "2.11.0"
+  },
+  {
+   "module_name": "@minecraft/server-ui",
+   "version": "2.4.0-beta"
+  }
+ ]
+}
