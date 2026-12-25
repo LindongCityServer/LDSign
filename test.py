@@ -65,4 +65,8 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
             assert all(im.getpixel((x,y+j))==color for x in (0,255) for j in range(44)),k
             assert im.getpixel((0,y+44))==(235,235,235)
         assert im.getpixel((40,132))==(144,148,152)
+    for key in ('head','live'):
+        cubes=json.loads(z.read(f'RP/models/blocks/{key}.geo.json'))['minecraft:geometry'][0]['bones'][0]['cubes']
+        for i,cube in enumerate(cubes[:7]):
+            assert all(face['uv']==([168,130] if i in (1,2) else [40,130]) for face in cube['uv'].values())
     print('OK',len(paths),'borderless textures')

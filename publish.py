@@ -46,13 +46,13 @@ def install(server,world,archive):
 
 def before_start(server,world):
     log=server/'city.log'
-    if not log.exists():return
-    with log.open(encoding='utf8',errors='replace') as f:
-        rows=list(requests(f))
-    if not rows:return
+    rows=[]
+    if log.exists():
+        with log.open(encoding='utf8',errors='replace') as f:
+            rows=list(requests(f))
     added=append(rows)
     cfg=server/'behavior_packs/LDSignDDUI/manifest.json'
     count=len(json.loads((ROOT/'order.json').read_bytes()))
-    if added or json.loads(cfg.read_bytes())['header']['version']<[1,5,count-160]:
+    if added or json.loads(cfg.read_bytes())['header']['version']<[1,6,count-160]:
         build()
         install(server,world,ROOT/'dist/LDSign-Glyphs.mcaddon')

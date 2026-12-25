@@ -28,8 +28,8 @@ for k in ['pole','head','live']:
     else:
         panel=bones[0]['cubes'][-1]
         bones[0]['cubes']=[cube(0,0,1.25,6.3,1.25,1),cube(0,3.05,2.1,.5,2.1,5),cube(0,4.15,2.1,.5,2.1,5),
-          cube(0,6.3,28,.55,.68,3),cube(0,6.85,1.35,1.65,1.15,3),
-          cube(-13.73,6.85,.54,1.65,.68,3),cube(13.73,6.85,.54,1.65,.68,3),panel]
+          cube(0,6.3,28,.55,.68,1),cube(0,6.85,1.35,1.65,1.15,1),
+          cube(-13.73,6.85,.54,1.65,.68,1),cube(13.73,6.85,.54,1.65,.68,1),panel]
     path.write_text(json.dumps(data,indent=1))
 bp=ROOT/'assets/BP'
 p=bp/'blocks/pole.json'
