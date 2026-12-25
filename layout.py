@@ -57,10 +57,24 @@ def renderer(scale=4):
             svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('606060 909498 b1b7bd d7dbdd 9e6f11 ebB522 59616c ebebeb'.split()))
             page.evaluate('(s)=>document.querySelector("svg").innerHTML=s',svg)
             from palette import sign_png
+            from io import BytesIO
+            from PIL import Image
+            # Measure actual ink without direction markers or trailing tracking.
+            # Move the SVG before rasterizing, keeping subpixel placement.
+            page.add_style_tag(content="body{background:black}svg > :not(text[transform]){visibility:hidden}text[transform]{fill:white}").evaluate("(e)=>e.id='ink-mask'")
+            mask=Image.open(BytesIO(page.screenshot())).convert('L').point(lambda v:255 if v>=128 else 0)
+            offsets=[]
+            for top,bottom in [(64,108),(108,128)]:
+                bounds=mask.crop((0,top*scale,256*scale,bottom*scale)).getbbox()
+                offsets.append(128-(bounds[0]+bounds[2])/(2*scale) if bounds else 0)
+            page.evaluate("""offsets=>{
+                document.getElementById('ink-mask').remove();
+                document.querySelectorAll('text[transform]').forEach((t,i)=>{
+                    t.setAttribute('transform','translate('+offsets[i%2]+' 0) '+t.getAttribute('transform'));
+                });
+            }""",offsets)
             raw=page.screenshot()
             if scale!=1:
-                from io import BytesIO
-                from PIL import Image
                 src=Image.open(BytesIO(raw)).convert('RGB')
                 assert src.size==(256*scale,136*scale)
                 out=Image.new('RGB',(256,136))

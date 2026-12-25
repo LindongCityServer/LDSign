@@ -69,6 +69,14 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
                     assert (im.getpixel((x,y))[0]<150)==(direction==end),(k,x,y)
     for k,a in paths.items():
         im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
+        # Fixed base signs use the 9-step ramp. Check the visible ink on both sides.
+        if k.startswith('ldy_') and int(k[4:])<160:
+            indexed=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png')
+            for y in (0,64):
+                for top,bottom,bg in [(2,42,0),(46,63,8)]:
+                    line=indexed.crop((38,y+top,218,y+bottom))
+                    ink=line.point(lambda v:255 if abs(v-bg)>=4 else 0).getbbox()
+                    assert ink and abs(ink[0]+ink[2]-180)<=1,(k,y,top,ink)
         color=getrgb(dim(COLORS[AXES.index(a)]))
         # The 4x resampling kernel also covers the sharp color/white transition.
         scale=1 if k.startswith('custom_') else 4
