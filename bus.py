@@ -69,7 +69,7 @@ def compile_bus(server,log,world=None):
         if log.exists():
             with log.open(encoding='utf8',errors='replace') as f:
                 for line in f:
-                    m=re.search(r'LDSIGN_BUS (%5B\S+)',line)
+                    m=re.search(r'LDSIGN_BUS (%5B[^\s\x1b]+)',line)
                     if m:
                         # Console wrappers can append ANSI codes or a closing tag without a space.
                         try:yield json.JSONDecoder().raw_decode(unquote(m[1]))[0]

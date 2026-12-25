@@ -20,7 +20,7 @@ def verify():
         ids=[[k,0,True] for k in keys]
         via=next(k for k,v in routes.items() if v[1][0]=='市府广场')
         choices=[ids[:1],ids[:6],[[via,1,False],ids[1]],ids]
-        log.write_text('\n'.join('LDSIGN_BUS '+quote(bus.encode(['临东站',c]))  + '\x1b[0m' for c in choices))
+        log.write_text('\n'.join('LDSIGN_BUS '+quote(bus.encode(['临东站',c]))  + '\x1b[0m\x1b[0m' for c in choices))
         assert bus.compile_bus(root,log)==1
         a=bus.load()
         assert a['dual']==[False,False,False,True]
