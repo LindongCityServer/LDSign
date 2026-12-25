@@ -8,6 +8,8 @@ fields={f['key']:f for f in json.loads((D/'template.json').read_bytes())['fields
 source=(D/'road.svg').read_text('utf8').split('>',1)[1].split('</svg>')[0]
 # Extend only the colored band. Keep the original text anchors and baseline.
 source=source.replace('x="4" y="68" width="248" height="40"', 'x="0" y="64" width="256" height="44"')
+# Center both direction markers in the borderless 44px band.
+source=source.replace('<path d=', '<path transform="translate(0 -2)" d=').replace('y="92"', 'y="90"')
 def dim(value):
     return '#'+''.join(f'{round(int(value[i:i+2],16)*.92):02x}' for i in (1,3,5))
 def advance(c):
