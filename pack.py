@@ -28,6 +28,8 @@ def build():
     roads = read(ROOT / "order.json")
     atlas = read(src / "RP/textures/terrain_texture.json")
     textures = atlas["texture_data"]
+    from custom import inject
+    inject(files, textures, ROOT)
     for key in ("nanshuncheng", "qingniannan"):
         files[f"BP/functions/ldsy_{key}.mcfunction"]
         files[f"BP/functions/ldsy_parts/{key}.mcfunction"]
@@ -56,7 +58,7 @@ def build():
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        path = Path(tmp) / "LDSign-DDUI.mcaddon"
+        path = Path(tmp) / "LDSign-Glyphs.mcaddon"
         with zipfile.ZipFile(path, "w") as z:
             for key, value in sorted(files.items()):
                 if key.endswith(".json"):
@@ -71,3 +73,4 @@ def build():
 
 if __name__ == "__main__":
     build()
+
