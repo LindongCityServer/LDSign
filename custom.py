@@ -8,9 +8,9 @@ def inject(files, textures, root):
     for pack in ['BP','RP']:
         path = pack+'/manifest.json'
         manifest = json.loads(files[path])
-        manifest['header']['version'] = [1,2,0]
+        manifest['header']['version'] = [1,2,1]
         if pack == 'BP':
-            manifest['dependencies'][0]['version'] = [1,2,0]
+            manifest['dependencies'][0]['version'] = [1,2,1]
         put(path, manifest)
     for axis in 'en':
         key = 'custom_'+axis
@@ -35,30 +35,36 @@ def inject(files, textures, root):
                       'minecraft:collision_box':dict(width=0,height=0),
                       'minecraft:pushable':dict(is_pushable=False,is_pushable_by_piston=False),
                       'minecraft:damage_sensor':{'triggers':[{'cause':'all','deals_damage':False}]}}}})
-    put('RP/materials/label.material',{'materials':{'version':'1.0.0',
-        'ldsy_text:entity_alphatest':{'+defines':['USE_UV_ANIM']}}})
+    pages = {f'p{i}':f'textures/entity/page{i}' for i in range(len(json.loads((root/'glyphs.json').read_bytes()))//16+1)}
+    for path in pages.values():
+        files['RP/'+path+'.png']
     models, aliases, controllers, refs = [], {}, {}, []
     for axis in range(2):
         for j in range(11):
-            key = 'slot'+str(axis*11+j)
+          for tile in range(16):
+            key = 'slot'+str(len(models))
             aliases[key] = 'geometry.ldsy_'+key
-            x = (j-5)*1.85
-            cubes = [dict(origin=[sign*x-1.8,0.9,z],size=[3.6,6.7,0.02],
-                          uv={side:dict(uv=[0,0],uv_size=[32,32])})
-                     for side,sign,z in [('north',1,-0.78),('south',-1,0.76)]]
-            models.append(dict(description=dict(identifier=aliases[key],texture_width=2048,texture_height=2048,
+            x = (j-5)*1.58
+            uv = [tile%4*32, tile//4*64+256*axis]
+            cubes = [dict(origin=[sign*x-1.56,0.5,z],size=[3.12,7.5,0.1],
+                          uv={side:dict(uv=uv,uv_size=[32,64])})
+                     for side,sign,z in [('north',1,-0.94),('south',-1,0.84)]]
+            models.append(dict(description=dict(identifier=aliases[key],texture_width=128,texture_height=512,
                 visible_bounds_width=3,visible_bounds_height=2,visible_bounds_offset=[0,0,0]),
                 bones=[dict(name='label',pivot=[0,0,0],rotation=[0,-90*axis,0],cubes=cubes)]))
     for i in range(6):
         key = 'controller.render.ldsy_'+str(i)
         g = f"q.property('ldsy:g{i}')"
         refs.append({key:g+' > 0'})
-        controllers[key] = dict(arrays={'geometries':{'Array.slots':['Geometry.'+s for s in aliases]}},
-            geometry=f"Array.slots[11*q.property('ldsy:axis')+{6+2*i}-q.property('ldsy:length')]",
-            materials=[{'*':'Material.default'}],textures=['Texture.default'],
-            uv_anim=dict(offset=[f'math.mod({g},64)/64',f'math.floor({g}/64)/64'],scale=[1,1]))
+        index = f"11*q.property('ldsy:axis')+{6+2*i}-q.property('ldsy:length')"
+        controllers[key] = dict(arrays={'geometries':{'Array.slots':['Geometry.'+s for s in aliases]},
+                                        'textures':{'Array.pages':['Texture.'+s for s in pages]}},
+            geometry=f"Array.slots[16*({index})+math.mod({g},16)]",
+            materials=[{'*':'Material.default'}],textures=[f'Array.pages[math.floor({g}/16)]'])
+    aliases['default']=aliases['slot0']
+    pages['default']=pages['p0']
     put('RP/models/entity/label.geo.json',{'format_version':'1.12.0','minecraft:geometry':models})
     put('RP/render_controllers/label.json',dict(format_version='1.10.0',render_controllers=controllers))
     put('RP/entity/label.entity.json',{'format_version':'1.10.0','minecraft:client_entity':{
-        'description':dict(identifier='ldsy:label',materials=dict(default='ldsy_text'),
-            textures=dict(default='textures/entity/glyphs'),geometry=aliases,render_controllers=refs)}})
+        'description':dict(identifier='ldsy:label',materials=dict(default='entity_alphatest'),
+            textures=pages,geometry=aliases,render_controllers=refs)}})

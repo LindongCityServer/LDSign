@@ -13,31 +13,28 @@ pairs += [('重','CHONG'),('长','CHANG'),('乐','YUE'),('行','HANG'),('厦','X
 pairs = list(dict.fromkeys(pairs))
 assert len(pairs)<4096
 (root/'glyphs.json').write_text(json.dumps(pairs,ensure_ascii=False),encoding='utf8')
-im = Image.new('1',(2048,2048))
-cn = ImageFont.truetype('msyhbd.ttc',21)
-for i,(c,py) in enumerate(pairs,1):
-    x,y=i%64*32,i//64*32
-    d=ImageDraw.Draw(im)
-    d.text((x+16,y+11),c,font=cn,anchor='mm',fill=1)
-    font=ImageFont.truetype('arialbd.ttf',8)
-    tile=Image.new('1',(48,10))
-    ImageDraw.Draw(tile).text((24,5),py,font=font,anchor='mm',fill=1)
-    tile=tile.crop(tile.getbbox())
-    w=min(30,tile.width)
-    im.paste(tile.resize((w,7)),(x+16-w//2,y+24))
-out=Image.new('RGBA',im.size,'white')
-out.putalpha(im.convert('L'))
 folder=root/'assets/RP/textures/entity'
 folder.mkdir(exist_ok=True)
-out.save(folder/'glyphs.png',optimize=True)
-for axis,color,left,right in [('e','#0052a2','西','东'),('n','#00845b','南','北')]:
-    tex=Image.open(root/'assets/RP/textures/blocks/nanshuncheng.png').convert('RGB')
-    tex=tex.resize((256,136))
+cn=ImageFont.truetype('msyhbd.ttc',28)
+font=ImageFont.truetype('arialbd.ttf',13)
+for axis,base,color in [('e','nanshuncheng','#004796'),('n','qingniannan','#1E892C')]:
+    tex=Image.open(root/f'assets/RP/textures/blocks/{base}.png').convert('RGB')
     d=ImageDraw.Draw(tex)
-    for y,a,b in [(0,left,right),(64,right,left)]:
-        d.rectangle((0,y,255,y+63),fill=color,outline='white',width=2)
-        for x,t in [(18,a),(238,b)]:
-            d.text((x,y+31),t,font=cn,anchor='mm',fill='white')
+    for y in [0,64]:
+        d.rectangle((44,y+4,211,y+43),fill=color)
+        d.rectangle((39,y+44,216,y+63),fill='white')
     tex.save(root/f'assets/RP/textures/blocks/custom_{axis}.png')
-print(len(pairs))
+for start in range(0,len(pairs)+1,16):
+    sheet=Image.new('RGBA',(128,512))
+    for i,(c,py) in enumerate(pairs[max(0,start-1):start+15],int(start==0)):
+        x,y=i%4*32,i//4*64
+        for dy,color in [(0,'#004796'),(256,'#1E892C')]:
+            d=ImageDraw.Draw(sheet)
+            d.text((x+16,y+dy+23),c,font=cn,anchor='mm',fill='white')
+            mask=Image.new('L',(80,18))
+            ImageDraw.Draw(mask).text((40,9),py,font=font,anchor='mm',fill=255)
+            mask=mask.crop(mask.getbbox())
+            w=min(30,mask.width)
+            sheet.paste(color,(x+16-w//2,y+dy+49,x+16-w//2+w,y+dy+59),mask.resize((w,10)))
+    sheet.quantize(colors=16).save(folder/f'page{start//16}.png',optimize=True)
 

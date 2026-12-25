@@ -21,7 +21,7 @@ for(const [s] of roads)if(s.length>=2&&s.length<=6)assert.equal(compose(s).slots
     models=json.loads(z.read('RP/models/entity/label.geo.json'))['minecraft:geometry']
     for axis in range(2):
         for length in range(2,7):
-            slots=[models[11*axis+6+2*i-length]['bones'][0] for i in range(length)]
+            slots=[models[16*(11*axis+6+2*i-length)+1]['bones'][0] for i in range(length)]
             assert all(b['rotation'][1]==-90*axis for b in slots)
             for a,b in zip(slots,reversed(slots)):
                 assert a['cubes'][0]['origin'][0]==b['cubes'][1]['origin'][0]
