@@ -6,6 +6,10 @@ from contextlib import contextmanager
 D=Path(__file__).parent/'yct'
 fields={f['key']:f for f in json.loads((D/'template.json').read_bytes())['fields']}
 source=(D/'road.svg').read_text('utf8').split('>',1)[1].split('</svg>')[0]
+# Extend only the colored band. Keep the original text anchors and baseline.
+source=source.replace('x="4" y="68" width="248" height="40"', 'x="0" y="64" width="256" height="44"')
+def dim(value):
+    return '#'+''.join(f'{round(int(value[i:i+2],16)*.92):02x}' for i in (1,3,5))
 def advance(c):
     n=ord(c)
     if c.isspace():return .34
@@ -23,12 +27,12 @@ def fit(text,key):
 def face(row,mode):
     name,en,a=row
     color=fields['signColor']['options'][2 if a.startswith('b') else int(a=='n')]['value']
-    v=dict(roadName=name,roadNamePinyin=en,signColor=color)
+    v=dict(roadName=name,roadNamePinyin=en,signColor=dim(color))
     for k,val in [('directionMode',mode),('arrowMode','dual_arrow')]:
         for tag,value in fields[k]['selectVariableValues'][val].items():v['select.'+k+'.'+tag]=value
     for k in ['roadName','roadNamePinyin']:
         v['fit.'+k+'.letterSpacing'],v['fit.'+k+'.scaleX']=fit(v[k],k)
-    return re.sub(r'{{(.*?)}}',lambda m:escape(str(v[m[1]])),source)
+    return re.sub(r'{{(.*?)}}',lambda m:escape(str(v[m[1]])),source.replace("#ffffff",dim("#ffffff")))
 
 @contextmanager
 def renderer():
@@ -42,7 +46,7 @@ def renderer():
         def render(row,path):
             front,back=('south_north','north_south') if row[2].endswith('n') else ('east_west','west_east')
             svg='<g transform="translate(0 -64)">'+face(row,front)+'</g>'+face(row,back)
-            svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('414851 858e97 c1c7cd eaeef0 ac7912 ffc625 616975 ffffff'.split()))
+            svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('414851 909498 b1b7bd d7dbdd 9e6f11 ebB522 59616c ebebeb'.split()))
             page.evaluate('(s)=>document.querySelector("svg").innerHTML=s',svg)
             from palette import indexed
             path.write_bytes(indexed(page.screenshot()))

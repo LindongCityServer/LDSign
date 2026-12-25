@@ -8,9 +8,9 @@ def inject(files, textures, root):
     for pack in ['BP','RP']:
         path = pack+'/manifest.json'
         manifest = json.loads(files[path])
-        manifest['header']['version'] = [1,4,len(json.loads((root/'order.json').read_bytes()))-160]
+        manifest['header']['version'] = [1,5,len(json.loads((root/'order.json').read_bytes()))-160]
         if pack == 'BP':
-            manifest['dependencies'][0]['version'] = [1,4,len(json.loads((root/'order.json').read_bytes()))-160]
+            manifest['dependencies'][0]['version'] = [1,5,len(json.loads((root/'order.json').read_bytes()))-160]
         put(path, manifest)
     for axis in ['e','n','be','bn']:
         key = 'custom_'+axis

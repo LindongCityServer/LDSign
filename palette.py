@@ -21,7 +21,7 @@ def indexed(raw):
         if im.getcolors(256):
             palette=im.quantize(256,dither=Image.Dither.NONE)
         else:
-            fixed=list(dict.fromkeys(list(im.crop((0,128,256,136)).get_flattened_data())+[im.getpixel((8,6)),(255,255,255)]))
+            fixed=list(dict.fromkeys(list(im.crop((0,128,256,136)).get_flattened_data())+[im.getpixel((8,6)),(235,235,235)]))
             keep=256-len(fixed)
             seed=im.quantize(keep,dither=Image.Dither.NONE)
             colors=seed.getpalette()[:keep*3]+[v for c in fixed for v in c]
@@ -30,7 +30,7 @@ def indexed(raw):
             # close colours together, which can tint flat backgrounds.
             palette=seed
             for slot,c in enumerate(fixed):
-                if c in [im.getpixel((8,6)),(255,255,255)]:
+                if c in [im.getpixel((8,6)),(235,235,235)]:
                     mask=ImageChops.difference(im,Image.new('RGB',im.size,c))
                     r,g,b=mask.split()
                     mask=ImageChops.lighter(ImageChops.lighter(r,g),b).point(lambda v:0 if v else 255)

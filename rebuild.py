@@ -1,5 +1,5 @@
 from freeze import *
-from layout import renderer
+from layout import renderer,dim
 from palette import optimize
 from PIL import Image,ImageFont,ImageDraw
 import shutil,subprocess,tempfile,zipfile
@@ -23,11 +23,11 @@ for k in ['pole','head','live']:
     data=json.loads(path.read_bytes())
     bones=data['minecraft:geometry'][0]['bones']
     if k=='pole':
-        bones[:]=[dict(name='shaft',pivot=[0,0,0],cubes=[cube(0,0,1.25,16,1.25,3)]),
+        bones[:]=[dict(name='shaft',pivot=[0,0,0],cubes=[cube(0,0,1.25,16,1.25,1)]),
                   dict(name='foot',pivot=[0,0,0],cubes=[cube(0,0,3.65,2.1,3.65,3),cube(0,2.1,2.75,1.25,2.75,3)])]
     else:
         panel=bones[0]['cubes'][-1]
-        bones[0]['cubes']=[cube(0,0,1.25,6.3,1.25,3),cube(0,3.05,2.1,.5,2.1,5),cube(0,4.15,2.1,.5,2.1,5),
+        bones[0]['cubes']=[cube(0,0,1.25,6.3,1.25,1),cube(0,3.05,2.1,.5,2.1,5),cube(0,4.15,2.1,.5,2.1,5),
           cube(0,6.3,28,.55,.68,3),cube(0,6.85,1.35,1.65,1.15,3),
           cube(-13.73,6.85,.54,1.65,.68,3),cube(13.73,6.85,.54,1.65,.68,3),panel]
     path.write_text(json.dumps(data,indent=1))
@@ -55,16 +55,20 @@ for i in range((len(cn)+len(chars)+16)//16):
             c=cn[n-1][0] if n<=len(cn) else chars[n-1-len(cn)]
             d.text((j%4*32+16,j//4*32+26),c,font=font,anchor='ms',fill=255)
     im=im.point(lambda x:255 if x>110 else 0).convert('P')
-    im.putpalette([255]*768)
+    im.putpalette([235]*768)
     im.save(folder/f'cn{i}.png',transparency=0)
 for color in range(3):
     for i,c in enumerate(chars):
         im=Image.new('RGBA',(32,32))
-        ImageDraw.Draw(im).text((16,24),c,font=ImageFont.truetype(os.environ['LDSIGN_CN'],28),anchor='ms',fill=COLORS[color])
+        ImageDraw.Draw(im).text((16,24),c,font=ImageFont.truetype(os.environ['LDSIGN_CN'],28),anchor='ms',fill=dim(COLORS[color]))
         im.save(folder/f'en{color}_{i}.png')
         optimize(folder/f'en{color}_{i}.png')
 with renderer() as render:
     for a in AXES:render(['','',a],T/f'custom_{a}.png')
+    pole=Image.new('RGB',(256,136),'#414851')
+    with Image.open(T/'custom_e.png') as base:
+        pole.paste(base.convert('RGB').crop((0,128,256,136)),(0,128))
+    pole.quantize(8).save(T/'pole.png',optimize=True)
     for i,row in enumerate(json.loads(ORDER.read_bytes())):
         render(row,T/f'ldy_{i}.png')
     for k,row in [('nanshuncheng',['南顺城路','NANSHUNCHENG LU','e']),('qingniannan',['青年南大街','QINGNIANNAN DAJIE','n'])]:

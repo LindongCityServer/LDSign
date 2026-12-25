@@ -16,7 +16,9 @@ import {roads} from './BP/scripts/index.js'
 for(const [name,py] of Object.entries({
  '临东大街':'LINDONG DAJIE','临东路':'LINDONG LU','复兴门内大街':'FUXINGMENNEI DAJIE',
  '建业街':'JIANYE JIE','临东大马路':'LINDONG DAMALU','临东大道':'LINDONG DADAO',
- '临东巷':'LINDONG XIANG','临东304巷':'LINDONG 304 XIANG','南五马路':'NANWU MALU'
+ '临东巷':'LINDONG XIANG','临东304巷':'LINDONG 304 XIANG','南五马路':'NANWU MALU',
+ '星河大马路':'XINGHE DAMALU','北三马路':'BEISAN MALU','青山52巷':'QINGSHAN 52 XIANG',
+ '星河大道':'XINGHE DADAO','新城大街':'XINCHENG DAJIE'
 }))assert.equal(compose(name).py,py)
 for(const s of ['','路'.repeat(25)])assert.ok(compose(s).error)
 for(const s of ['路','A路','龘路','临东'.repeat(12),'Airport Rd.'])assert.equal(compose(s).slots.length,s.length)
@@ -49,4 +51,18 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
                 assert menu['group']==group['group_identifier']['name']
                 visible.add(desc['identifier'])
     assert visible==set(group['items'])=={'ldsy:pole','ldsy:custom_e','ldsy:custom_n','ldsy:custom_be'}
-    print('OK')
+    from PIL import Image
+    from layout import dim
+    from freeze import COLORS,AXES
+    from PIL.ImageColor import getrgb
+    paths={f'ldy_{i}':a for i,(_,_,a) in enumerate(json.loads((ROOT/'order.json').read_bytes()))}
+    paths.update({'custom_'+a:a for a in AXES},nanshuncheng='e',qingniannan='n')
+    for k,a in paths.items():
+        im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
+        color=getrgb(dim(COLORS[AXES.index(a)]))
+        for y in [0,64]:
+            assert all(im.getpixel((x,y))==color for x in range(256)),k
+            assert all(im.getpixel((x,y+j))==color for x in (0,255) for j in range(44)),k
+            assert im.getpixel((0,y+44))==(235,235,235)
+        assert im.getpixel((40,132))==(144,148,152)
+    print('OK',len(paths),'borderless textures')
