@@ -69,6 +69,13 @@ def inject(files, textures, root):
     from layout import advance
     glyphs=json.loads((root/'glyphs.json').read_bytes())
     count=len(glyphs)
+    digit_ids=[i for i,(c,_) in enumerate(glyphs,1) if c in '0123456789']
+    ranges=[]
+    for code in digit_ids:
+        if ranges and ranges[-1][1]+1==code:
+            ranges[-1][1]=code
+        else:
+            ranges.append([code,code])
     pages={f'p{i}':f'textures/entity/cn{i}' for i in range((count+111)//16)}
     cn=['Texture.'+k for k in pages]
     en=[]
@@ -94,6 +101,15 @@ def inject(files, textures, root):
             # Width classes follow the road template, including narrow punctuation.
             a=f'v.{k}a'
             pre.append(f'{a}=v.{k}-{count+1 if primary else 0};')
+            if primary:
+                digits='||'.join(f'(v.{k}>={lo}&&v.{k}<={hi})' for lo,hi in ranges)
+                pre.append(f'v.{k}digit=({digits}||({a}>=16&&{a}<=25));')
+                # Dictionary digits use the same width class as ASCII digits.
+                pre.append(f'{a}=v.{k}digit?16:{a};')
+                if i:
+                    pre.append(f'v.{k}skip=v.c{i-1}skip+((v.c{i-1}digit&&v.{k}digit&&{i}<{length})?1:0);')
+                else:
+                    pre.append('v.c0skip=0;')
             narrow='||'.join(f'{a}=={ord(c)-32}' for c in ',.;:!?')
             pre.append(f'v.{k}w={i}<{length}?{sz}*({a}<0?1:({a}==0?0.34:(({narrow})?0.38:((({a}>=33&&{a}<=58)||({a}>=16&&{a}<=25))?0.62:0.56)))):0;')
             pre.append(f'v.{k}mid=v.{row}w+v.{k}w*0.5;v.{row}w=v.{row}w+v.{k}w;')
@@ -103,7 +119,10 @@ def inject(files, textures, root):
             k=f'{row}{i}'
             ctrl='controller.render.ldsy_'+k
             refs.append({ctrl:f'{length}>{i} && v.{k}>0'})
-            mid=f'((v.{k}mid-v.{row}w*0.5+({i}-({length}-1)*0.5)*v.{row}gap)*v.{row}s*0.1171875)'
+            tracking=f'{i}-({length}-1)*0.5'
+            if primary:
+                tracking+=f'-v.{k}skip+v.c{n-1}skip*0.5'
+            mid=f'((v.{k}mid-v.{row}w*0.5+({tracking})*v.{row}gap)*v.{row}s*0.1171875)'
             scale=f'v.{row}s'
             for sign,tag in [(1,'front'),(-1,'back')]:
                 bones[k+tag]=dict(position=[f'{sign}*{mid}*(1-v.ns)',0,f'{-sign}*{mid}*v.ns'],

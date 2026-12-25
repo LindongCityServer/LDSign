@@ -50,7 +50,13 @@ def face(row,mode):
         for tag,value in fields[k]['selectVariableValues'][val].items():v['select.'+k+'.'+tag]=value
     for k in ['roadName','roadNamePinyin']:
         v['fit.'+k+'.letterSpacing'],v['fit.'+k+'.scaleX']=fit(v[k],k)
-    return re.sub(r'{{(.*?)}}',lambda m:escape(str(v[m[1]])),source.replace("#ffffff",dim("#ffffff")))
+    # Cancel only the extra tracking between consecutive digits.
+    template=source
+    gap=v['fit.roadName.letterSpacing']
+    if gap and re.search('[0-9]{2}',name):
+        dx=' '.join(str(-gap) if i and name[i-1] in '0123456789' and c in '0123456789' else '0' for i,c in enumerate(name))
+        template=template.replace('>{{roadName}}</text>',f' dx="{dx}">{{{{roadName}}}}</text>')
+    return re.sub(r'{{(.*?)}}',lambda m:escape(str(v[m[1]])),template.replace("#ffffff",dim("#ffffff")))
 
 @contextmanager
 def renderer(scale=4):

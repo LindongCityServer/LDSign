@@ -5,6 +5,12 @@ import zipfile
 from pathlib import Path
 from pack import build, ROOT
 
+from layout import face
+for name,expected in [('临东304巷','0 0 0 -3.64 -3.64 0'),('12路34','0 -9.0 0 0 -9.0')]:
+    svg=face([name,'TEST 304','e'],'east_west')
+    assert svg.count(' dx="')==1 and f'dx="{expected}"' in svg
+assert ' dx="' not in face(['临东3巷','TEST 304','e'],'east_west')
+
 build()
 with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(ROOT/'dist/LDSign-Glyphs.mcaddon') as z:
     z.extractall(tmp)
