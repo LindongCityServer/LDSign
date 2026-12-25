@@ -65,7 +65,7 @@ for color in range(3):
         optimize(folder/f'en{color}_{i}.png')
 with renderer() as render:
     for a in AXES:render(['','',a],T/f'custom_{a}.png')
-    pole=Image.new('RGB',(256,136),'#414851')
+    pole=Image.new('RGB',(256,136),'#606060')
     with Image.open(T/'custom_e.png') as base:
         pole.paste(base.convert('RGB').crop((0,128,256,136)),(0,128))
     pole.quantize(8).save(T/'pole.png',optimize=True)

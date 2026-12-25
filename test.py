@@ -64,6 +64,7 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
             assert all(im.getpixel((x,y))==color for x in range(256)),k
             assert all(im.getpixel((x,y+j))==color for x in (0,255) for j in range(44)),k
             assert im.getpixel((0,y+44))==(235,235,235)
+        assert im.getpixel((8,132))==(96,96,96)
         assert im.getpixel((40,132))==(144,148,152)
     for key in ('head','live'):
         cubes=json.loads(z.read(f'RP/models/blocks/{key}.geo.json'))['minecraft:geometry'][0]['bones'][0]['cubes']

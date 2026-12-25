@@ -46,7 +46,7 @@ def renderer():
         def render(row,path):
             front,back=('south_north','north_south') if row[2].endswith('n') else ('east_west','west_east')
             svg='<g transform="translate(0 -64)">'+face(row,front)+'</g>'+face(row,back)
-            svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('414851 909498 b1b7bd d7dbdd 9e6f11 ebB522 59616c ebebeb'.split()))
+            svg+=''.join(f'<rect x="{32*i}" y="128" width="32" height="8" fill="#{c}"/>' for i,c in enumerate('606060 909498 b1b7bd d7dbdd 9e6f11 ebB522 59616c ebebeb'.split()))
             page.evaluate('(s)=>document.querySelector("svg").innerHTML=s',svg)
             from palette import indexed
             path.write_bytes(indexed(page.screenshot()))
