@@ -52,7 +52,8 @@ def before_start(server,world):
             rows=list(requests(f))
     added=append(rows)
     cfg=server/'behavior_packs/LDSignDDUI/manifest.json'
-    count=len(json.loads((ROOT/'order.json').read_bytes()))
-    if added or json.loads(cfg.read_bytes())['header']['version']<[1,10,count-160]:
+    from bus import compile_bus,version
+    compile_bus(server,log,world)
+    if added or json.loads(cfg.read_bytes())['header']['version']<version():
         build()
         install(server,world,ROOT/'dist/LDSign-Glyphs.mcaddon')

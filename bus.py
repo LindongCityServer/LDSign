@@ -1,0 +1,139 @@
+"""Compile the last local LDPublicData snapshot and append-only sign requests."""
+import json, re, os, hashlib
+from pathlib import Path
+from urllib.parse import unquote
+from collections import Counter
+ROOT=Path(__file__).resolve().parent
+CACHE=ROOT/'dist/bus'
+def encode(x):
+    return json.dumps(x,ensure_ascii=False,separators=(',',':')).encode()
+def write(p,b):
+    if p.exists() and p.read_bytes()==b:return
+    t=p.with_suffix('.pending')
+    t.write_bytes(b)
+    t.replace(p)
+def norm(s):
+    return re.sub('(地铁站|公交站|站)$','',s.strip()) or s.strip()
+def catalog(rows):
+    rows=[r for r in rows if not re.fullmatch(r'\d+号线',r['name']) and len(r['stations'])>=2]
+    counts=Counter(r['name'] for r in rows)
+    result={}
+    for r in rows:
+        name=r['name']
+        seq=r['stations']
+        if not all(isinstance(x,str) and x.strip() for x in seq):raise ValueError(name)
+        for rev in range(1 if counts[name]>1 else 2):
+            stops=seq[::-1] if rev else seq
+            key=encode([name,stops[0],stops[-1]]).hex()
+            if key in result and result[key][1]!=stops:
+                key+='-'+hashlib.sha256(encode(stops)).hexdigest()[:10]
+            result[key]=[name,stops,r.get('times',[]) if not rev else []]
+    return {hashlib.sha256(k.encode()).hexdigest()[:16]:v for k,v in sorted(result.items())}
+def load():
+    p=CACHE/'index.json'
+    return json.loads(p.read_bytes()) if p.exists() else dict(routes={},slots=[['',[]]],hashes=[],revision=0)
+def save_indexed(im,target,transparent=True):
+    used=sorted(i for count,i in im.getcolors())
+    palette=im.getpalette()
+    lut=[0]*256
+    for i,old in enumerate(used):lut[old]=i
+    out=im.point(lut)
+    out.putpalette(bytes(v for i in used for v in palette[3*i:3*i+3]))
+    bits=next(b for b in (1,2,4,8) if len(used)<=2**b)
+    alpha={'transparency':0} if transparent and 0 in used else {}
+    out.save(target,format='PNG',compress_level=9,optimize=True,bits=bits,**alpha)
+
+def compile_bus(server,log,world=None):
+    CACHE.mkdir(parents=True,exist_ok=True)
+    state=load()
+    routes=state['routes']
+    previous=routes
+    src=Path(server)/'mods/LDPublicData/lines.json'
+    if src.exists():
+        stale=src.with_suffix('.json.stale')
+        cfg=src.with_name('settings.json')
+        if (stale.exists() and stale.read_text().strip()=='denied') or (cfg.exists() and not json.loads(cfg.read_bytes()).get('enabled',True)):
+            raise ValueError('LDPublicData disabled or denied')
+        routes=catalog(json.loads(src.read_bytes())['data'])
+        if not routes:raise ValueError('Empty bus catalog')
+    slots=state['slots']
+    from bus_refs import scan
+    replaced=[]
+    refs,pending=scan(Path(server),world,replaced) if world else (None,[])
+    if refs is not None:
+        refs.update(i for i,row in enumerate(slots) if row in pending)
+        if max(refs)>=len(slots):raise ValueError('missing bus slot history')
+    if log.exists():
+        with log.open(encoding='utf8',errors='replace') as f:
+            for line in f:
+                m=re.search(r'LDSIGN_BUS (%5B\S+)',line)
+                if not m:continue
+                try:
+                    name,ids=json.loads(unquote(m[1]))
+                    if not isinstance(name,str) or not isinstance(ids,list) or not 1<=len(ids)<=6:continue
+                    if len({k for k,i,start in ids})!=len(ids):continue
+                    def valid(db):
+                        return all(k in db and type(i)==int and 0<=i<len(db[k][1]) and type(start)==bool
+                                   and norm(db[k][1][i])==norm(name) for k,i,start in ids) and any(
+                                   name in db[k][1] for k,i,start in ids)
+                    if not (valid(routes) or valid(previous)):continue
+                except (ValueError,KeyError,IndexError,TypeError):continue
+                if [name,ids] not in slots:slots.append([name,ids])
+                if refs is not None:refs.add(slots.index([name,ids]))
+    if refs is not None:
+        for slot,row in replaced:
+            if row not in slots:refs.add(slot)
+            else:refs.add(slots.index(row))
+    from bus_render import render,font_path
+    digest=hashlib.sha256(b'576-local-palette-v2')
+    for p in [ROOT/'bus_render.py',ROOT/'bus/buspai_01.png',ROOT/'glyphs.json',font_path()]:
+        digest.update(p.read_bytes())
+    hashes=[]
+    dual=[]
+    active=sorted(refs) if refs is not None else list(range(len(slots)))
+    tiles={}
+    keep=set()
+    def store(im):
+        im=im.resize((576,576),resample=0)
+        key=hashlib.sha256(b"local-v2"+bytes(im.getpalette())+im.tobytes()).hexdigest()[:24]
+        path=CACHE/(key+'.png')
+        if not path.exists():
+            tmp=path.with_suffix('.tmp')
+            save_indexed(im,tmp)
+            tmp.replace(path)
+        return key
+    for j,(name,ids) in enumerate(slots):
+        if j not in active:
+            hashes.append(None)
+            dual.append(False)
+            continue
+        cards=[]
+        for key,i,start in ids:
+            cards.append(None)
+            if key not in routes:continue
+            line,seq,times=routes[key]
+            matches=[n for n,x in enumerate(seq) if norm(x)==norm(name)]
+            if matches:
+                at=i if i in matches else min(matches,key=lambda n:abs(n-i))
+                cards[-1]=[line,seq,at,at==0,times]
+        dual.append(len({c[3] for c in cards if c})==2)
+        h=hashlib.sha256(digest.digest()+encode([name,cards])).hexdigest()
+        hashes.append(h)
+        keys=state.get('tiles',{}).get(str(j),[])
+        if state['hashes'][j:j+1]!=[h] or not keys or not all((CACHE/(k+'.png')).exists() for k in keys):
+            sheet=render(name,cards)
+            keys=[]
+            for tile in range(7+int(dual[-1])):
+                x,y=tile%3*660,tile//3*660
+                keys.append(store(sheet.crop((x,y,x+660,y+660))))
+        tiles[str(j)]=keys
+        keep.update(keys)
+    registered=sorted(set(active)|{slot for slot,row in replaced})
+    revision=state['revision']+int(registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
+    write(CACHE/'index.json',encode(dict(routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
+    for path in CACHE.glob('*.png'):
+        if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
+            path.unlink()
+    return revision
+def version():
+    return [1,15,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

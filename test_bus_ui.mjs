@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const source=readFileSync('bus.js','utf8').replace(/^import .*$/gm,'')
+const routes=Object.fromEntries(Array.from({length:7},(_,i)=>['k'+i,[i+'路',i===5?['市府广场','临东站','青年大街']:['临东站','青年大街'],[]]]))
+let form,stored
+class Value {
+ constructor(v){this.v=v}
+ getData(){return this.v}
+ setData(v){this.v=v;this.fn?.()}
+ subscribe(fn){this.fn=fn}
+}
+class Form {
+ constructor(){form=this;this.buttons=[];this.labels=[];this.images=[]}
+ textField(_,v){this.input=v}
+ dropdown(){}
+ label(v){this.info=v}
+ button(label,click,opts){this.images.push(opts?.imageDetails?.imageSrc);this.labels.push(label);this.buttons.push(click)}
+ multiButtonRow(v){this.nav=v}
+ show(){}
+ close(){}
+}
+const event={subscribe(){}}
+const world={beforeEvents:{playerInteractWithBlock:event},afterEvents:{playerPlaceBlock:event,playerBreakBlock:event},
+ getDynamicProperty(){return stored},setDynamicProperty(k,v){stored=v}}
+const edit=Function('world','system','bus','CustomForm','ObservableString','ObservableBoolean','ObservableNumber','console',source+'\nreturn edit')(world,{runInterval(){}},{routes,slots:[['',[]]]},Form,Value,Value,Value,{warn(){}})
+const b={typeId:'ldsy:bus0_0',permutation:{getState:()=>0},dimension:{id:'overworld'},above:i=>({permutation:{getState:()=>0},typeId:'ldsy:bus0_'+i})}
+await edit({hasTag:()=>true,dimension:b.dimension,sendMessage(){}},b)
+form.input.setData('临东站')
+assert.equal(form.labels[0].v,'0路　往 青年大街')
+assert.equal(form.images[0].v,'textures/ui/ldbus_off.png')
+form.buttons[0]()
+assert.equal(form.images[0].v,'textures/ui/ldbus_on.png')
+form.buttons[0]()
+assert.match(form.info.v,/已选 0\/6/)
+form.buttons[0]()
+for(let i=1;i<6;i++)form.buttons[i]()
+form.nav[2].onClick()
+form.buttons[0]()
+assert.match(form.info.v,/最多六条/)
+form.buttons[6]()
+const [station,items]=JSON.parse(stored).row
+assert.equal(station,'临东站')
+assert.equal(items.length,6)
+assert.deepEqual(items[0],['k0',0,true])
+assert.deepEqual(items[5],['k5',1,false])
+console.log('bus DDUI mock OK')
+
+// An existing, shifted route index must apply to every layer without a queue entry.
+const blocks=Array.from({length:5},(_,i)=>({
+ typeId:'ldsy:bus0_'+i,permutation:{getState:()=>2},
+ setPermutation(next){this.typeId=next.id;this.permutation=next}
+}))
+const base=Object.assign(blocks[0],{dimension:b.dimension,above:i=>blocks[i]})
+const resolve=(id,states)=>({id,states})
+const indexed=Function('world','system','bus','CustomForm','ObservableString','ObservableBoolean','ObservableNumber','BlockPermutation',source+'\nreturn edit')(world,{runInterval(){}},{routes,slots:[['',[]],['临东站',[['k0',1,false]]]],active:[0,1]},Form,Value,Value,Value,{resolve})
+stored=undefined
+await indexed({hasTag:()=>true,dimension:b.dimension,sendMessage(){}},base)
+form.input.setData('临东站')
+form.buttons[0]()
+form.buttons[6]()
+assert.equal(stored,undefined)
+blocks.forEach((block,i)=>{
+ assert.equal(block.typeId,'ldsy:bus1_'+i)
+ assert.deepEqual(block.permutation.states,i?{'ldsy:dir':2}:{})
+})
+console.log('immediate indexed update OK')

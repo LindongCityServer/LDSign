@@ -56,7 +56,7 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
             if menu['category']!='none':
                 assert menu['group']==group['group_identifier']['name']
                 visible.add(desc['identifier'])
-    assert visible==set(group['items'])=={'ldsy:pole','ldsy:custom_e','ldsy:custom_n','ldsy:custom_be'}
+    assert visible==set(group['items'])=={'ldsy:bus0_0','ldsy:pole','ldsy:custom_e','ldsy:custom_n','ldsy:custom_be'}
     from PIL import Image
     from layout import dim
     from freeze import COLORS,AXES

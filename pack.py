@@ -32,6 +32,8 @@ def build():
     textures = atlas["texture_data"]
     from custom import inject
     inject(files, textures, ROOT)
+    from bus_pack import inject_bus
+    inject_bus(files,textures)
     for key in ("nanshuncheng", "qingniannan"):
         files[f"BP/functions/ldsy_{key}.mcfunction"]
         files[f"BP/functions/ldsy_parts/{key}.mcfunction"]
@@ -58,7 +60,7 @@ def build():
         ]
         files[f"BP/blocks/road{start // 8}.json"] = json.dumps(data, indent=1).encode()
     files["BP/scripts/index.js"] = ("export const roads=" + json.dumps(roads, ensure_ascii=False)).encode()
-    files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes()
+    files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes() + b'\nimport "./bus.js"\n'
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -67,7 +69,7 @@ def build():
             for key, value in sorted(files.items()):
                 if key.endswith(".json"):
                     json.loads(value)
-                z.writestr(zipfile.ZipInfo(key), value, zipfile.ZIP_DEFLATED)
+                z.writestr(zipfile.ZipInfo(key), value, zipfile.ZIP_DEFLATED,compresslevel=9)
         with zipfile.ZipFile(path) as z:
             if z.testzip() or set(z.namelist()) != set(files):
                 raise ValueError("Archive validation failed")

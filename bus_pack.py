@@ -1,0 +1,129 @@
+"""Rebuild the source panels as five block-local meshes, with cutout arches."""
+from bus import ROOT,CACHE,load,encode,version,compile_bus,save_indexed
+import json,io,math
+from PIL import Image,ImageDraw
+def geometry(layer,dual=False):
+    original=json.loads((ROOT/'bus/buspai_01.json').read_bytes())['minecraft:geometry'][0]
+    paper,head=original['bones'][0]['cubes'][:2]
+    scale=80/max(c['origin'][1]+c['size'][1] for c in original['bones'][0]['cubes'])
+    radius=next(c['size'][0] for c in original['bones'][0]['cubes'] if c['size'][1]==40)*scale/2
+    cubes=[]
+    def box(x,y,z,w,h,t,color,front=None,back=None):
+        uv={side:dict(uv=[color*20.625+6,120],uv_size=[8,8]) for side in ('north','south','west','east','up','down')}
+        for side,tile in [('north',front),('south',back)]:
+            if tile is not None:uv[side]=dict(uv=[0,0],uv_size=[330,330],material_instance=f'panel{tile}')
+        cubes.append(dict(origin=[round(x,4),round(y-16*layer,4),z],size=[round(w,4),round(h,4),t],uv=uv))
+    if layer==0 or layer==4:
+        box(-radius,layer*16,-radius,radius*2,16 if not layer else 14,radius*2,1)
+    if layer==4:
+        w=head['size'][0]*scale
+        for y in [66,74]:
+            box(-2.2,y,-1.65,4.4,1.35,3.3,11)
+            for x in (-2,1.6):box(x,y+.42,-1.91,.4,.45,3.82,9)
+        for j in range(1+dual):
+            x=2.2 if j else -w-2.2
+            # Separate printed skins from the solid rim so cutout UVs cannot erase the edges.
+            box(x,64,-.62,w,16,1.24,10,6+j,6+j)
+            faces=cubes[-1]['uv']
+            cubes[-1]['uv']={k:faces[k] for k in ('north','south')}
+            rise=16*92.5/330
+            shoulder=80-rise
+            box(x+.04,64,-.62,w-.08,shoulder-64+.02,1.24,10)
+            core=cubes[-1]['uv']
+            for face in ('north','south','up'):core.pop(face)
+            def arc(a):
+                return x+w/2+(w/2-.04)*math.cos(a),shoulder+(rise-.08)*math.sin(a)
+            for n in range(16):
+                ax,ay=arc(math.pi*(1-n/16))
+                bx,by=arc(math.pi*(1-(n+1)/16))
+                length=math.hypot(bx-ax,by-ay)
+                box(ax-.035,ay-.105,-.62,length+.07,.16,1.24,10)
+                for face in ("north","south"):cubes[-1]["uv"].pop(face)
+                cubes[-1].update(pivot=[ax,ay-64,0],rotation=[0,0,-math.degrees(math.atan2(by-ay,bx-ax))])
+    elif layer:
+        w=paper['size'][0]*scale
+        h=13
+        y=21+(layer-1)*h
+        box(-w/2,y,-2.5,w,h,5,14,3-layer,6-layer)
+        for x in (-w/2-.48,w/2):
+            box(x,y,-2.86,.48,h,5.72,10)
+        for x in (-w/2+.06,w/2-.36):
+            for dy in (.55,h-.86):
+                for z in (-2.64,2.5):box(x,y+dy,z,.3,.31,.14,11)
+        if layer in (1,3):
+            edge=y-.45 if layer==1 else y+h
+            box(-w/2-.48,edge,-2.86,w+.96,.45,5.72,10)
+            box(-1.8,edge-1 if layer==1 else edge+.45,-1.8,3.6,1,3.6,14)
+            box(-radius,16 if layer==1 else edge+1.45,-radius,radius*2,3.55 if layer==1 else 64-edge-1.45,radius*2,1)
+    key=f'bus{layer}'+('d' if dual else '')
+    desc=dict(identifier='geometry.ldsy_'+key,texture_width=330,texture_height=330,
+              visible_bounds_width=3,visible_bounds_height=3,visible_bounds_offset=[0,.5,0])
+    return dict(description=desc,bones=[dict(name='body',pivot=[0,0,0],cubes=cubes)])
+def inject_bus(files,textures):
+    if 'registered' not in load():compile_bus(CACHE,CACHE/'empty.log')
+    state=load()
+    def put(p,v):files[p]=encode(v)
+    for pack in ['BP','RP']:
+        path=pack+'/manifest.json'
+        m=json.loads(files[path])
+        m['header'].update(version=version(),description='LDSign · 路牌与公交站牌')
+        if pack=='BP':m['dependencies'][0]['version']=version()
+        put(path,m)
+    files['BP/scripts/bus.js']=(ROOT/'bus.js').read_bytes()
+    files['BP/scripts/bus_index.js']=b'export const bus='+encode({k:state[k] for k in ('routes','slots','active')})
+    cat='BP/item_catalog/crafting_item_catalog.json'
+    data=json.loads(files[cat])
+    group=data['minecraft:crafting_items_catalog']['categories'][0]['groups'][0]
+    group['items'].append('ldsy:bus0_0')
+    put(cat,data)
+    for lang in ('zh_CN','en_US'):
+        files[f'RP/texts/{lang}.lang']+='tile.ldsy:bus0_0.name=公交站牌\n'.encode()
+    models=[geometry(i) for i in range(5)]+[geometry(4,True)]
+    put('RP/models/blocks/bus.geo.json',{'format_version':'1.12.0','minecraft:geometry':models})
+    def png(path,image):
+        buf=io.BytesIO()
+        save_indexed(image,buf)
+        files[path]=buf.getvalue()
+    for selected in (False,True):
+        icon=Image.new('P',(16,16))
+        icon.putpalette([0,0,0,50,54,56,45,145,53,255,255,255])
+        d=ImageDraw.Draw(icon)
+        d.rectangle((1,1,14,14),2 if selected else 0,1,2)
+        if selected:d.line([(4,7),(7,10),(12,5)],3,2)
+        png('RP/textures/ui/ldbus_'+('on' if selected else 'off')+'.png',icon)
+    metal=Image.new('P',(32,32))
+    metal.putpalette([0,0,0,174,174,174,189,70,52,51,44,41])
+    for i,color in enumerate([1,1,2,1,1,1,1,1,2,3,2,1,1,1,3,1]):
+        ImageDraw.Draw(metal).rectangle((2*i,0,2*i+1,31),color)
+    png('RP/textures/blocks/ldbus_frame.png',metal)
+    textures['ldbus_frame']=dict(textures='textures/blocks/ldbus_frame')
+    # Historical IDs share the blank pole until queued replacements load.
+    for j in state['registered']:
+        active=j in state['active']
+        keys=state['tiles'][str(j if active else 0)]
+        for key in set(keys):
+            name='ldbus_'+key
+            if name not in textures:
+                textures[name]=dict(textures='textures/blocks/'+name)
+                files['RP/textures/blocks/'+name+'.png']=(CACHE/(key+'.png')).read_bytes()
+        for layer in range(5):
+            id=f'bus{j}_{layer}'
+            visible=id=='bus0_0'
+            menu=dict(category='construction',group=group['group_identifier']['name']) if visible else dict(category='none')
+            desc=dict(identifier='ldsy:'+id,menu_category=menu,states={'ldsy:dir':[0,1,2,3]})
+            w,t=[(1.5,1.5),(6,3),(6,3),(6,3),(8,1.7)][layer]
+            bounds=dict(origin=[-w,0,-t],size=[2*w,16,2*t])
+            materials={'*':dict(texture='ldbus_frame',render_method='alpha_test')}
+            panels=range(6,len(keys)) if layer==4 else ([3-layer,6-layer] if layer else [])
+            for tile in panels:
+                materials[f'panel{tile}']=dict(texture='ldbus_'+keys[tile],render_method='alpha_test')
+            c={'minecraft:geometry':models[5 if layer==4 and active and state['dual'][j] else layer]['description']['identifier'],
+               'minecraft:material_instances':materials,
+               'minecraft:selection_box':bounds,'minecraft:collision_box':[bounds],
+               'minecraft:destructible_by_mining':dict(seconds_to_destroy=.6)}
+            if visible:c['minecraft:display_name']='tile.ldsy:bus0_0.name'
+            perms=[dict(condition=f"q.block_state('ldsy:dir') == {i}",components={'minecraft:transformation':dict(rotation=[0,a,0])}) for i,a in enumerate([0,90,180,-90]) if i]
+            if layer==0:
+                desc.pop('states')
+                perms=[]
+            put('BP/blocks/'+id+'.json',{'format_version':'1.26.60','minecraft:block':dict(description=desc,components=c,permutations=perms)})

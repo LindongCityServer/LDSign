@@ -1,6 +1,6 @@
 # LDSign 部署与重启手册
 
-适用于 Windows BDS 1.26.60.6 和 LDSign 1.10 系列。下文路径相对 BDS 根目录，`<世界>` 指 server.properties 中 level-name 对应的目录。生产启动器和离线运行环境由服务器单独维护，Release 只提供基础附加包。
+适用于 Windows BDS 1.26.60.6 和 LDSign 1.15 系列。下文路径相对 BDS 根目录，`<世界>` 指 server.properties 中 level-name 对应的目录。生产启动器和离线运行环境由服务器单独维护，Release 只提供基础附加包。
 
 ## 日常启动
 
@@ -28,7 +28,7 @@
 - `LDSignOffline/compiler/` 保存编译器、模板、基础资源、完整 `order.json` 和追加的 PNG。更新前核对线上 BP 的 `scripts/index.js` 与本地索引前缀逐项相同。保留用户修改的副名称及尽头方位。不要用基础库覆盖追加项，也不要重排旧编号。
 - 离线环境使用 Python 3.12、Pillow 13、Playwright 及其依赖。现有生产适配器从 `LDSignOffline/engine/cn.ttf` 读取鸿蒙黑体粗体，调用已安装的 Chrome。仓库默认渲染器使用 Edge，字体由 `LDSIGN_CN` 指定。字体与运行环境需自行准备。
 - 生产包位于 `worlds/<世界>/behavior_packs/LDSignDDUI` 和 `worlds/<世界>/resource_packs/LDSignDDUI`。仓库的 `publish.before_start` 适用于测试服的根目录包和 `city.log`，不能直接拿来替换生产适配器。
-- 编译器按主名称、副名称、款式和可选尽头方向去重。每 8 个牌面一组，仅向末尾追加。当前生产版本为 `1.10.(总牌面数减 160)`。若仅替换贴图且数量不变，要单独规划版本递增，同时更新 BP、RP、依赖与世界引用，避免客户端沿用缓存。
+- 编译器按主名称、副名称、款式和可选尽头方向去重。每 8 个牌面一组，仅向末尾追加。1.15 版本号末位为道路牌面数减 160 再加公交索引修订号。若仅替换贴图且数量不变，要单独规划版本递增，同时更新 BP、RP、依赖与世界引用，避免客户端沿用缓存。
 
 ## 包列表校验
 
