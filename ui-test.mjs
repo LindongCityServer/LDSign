@@ -11,8 +11,8 @@ class Value {
 let form
 class Form {
  constructor(){form=this;this.buttons=[]}
- dropdown(_,v,items){this.style=v;assert.deepEqual(items.map(x=>x.value),[0,1])}
- textField(_,v){this.input=v}
+ dropdown(_,v,items){this.style=v;assert.deepEqual(items.map(x=>x.value),[0,1,2,3])}
+ textField(_,v){if(!this.input)this.input=v;else this.english=v}
  label(v){this.status=v}
  button(label,click,opt){this.buttons.push({label,click,opt})}
  multiButtonRow(items){this.nav=items}
@@ -25,7 +25,7 @@ const dimension={spawnEntity:()=>({setRotation(){},setProperty(){},setDynamicPro
 const p={dimension,isValid:true,hasTag:()=>true,location:{x:0,y:0,z:0}}
 const b={dimension,x:0,y:0,z:0,typeId:'ldsy:nanshuncheng',isValid:true,below:()=>({typeId:'ldsy:pole'}),center:()=>p.location,
  permutation:{type:{},getAllStates(){},matches:()=>true},setPermutation(id){this.result=id}}
-for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['临东大马路',1,/^ldsy:custom_n$/],['临东大马路',0,/^ldsy:custom_e$/]]){
+for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['星河路',1,/^ldsy:custom_n$/],['星河路',0,/^ldsy:custom_e$/],['临东路',3,/^ldsy:road/],['星河路',2,/^ldsy:custom_be$/]]){
  const task=show(p,b)
  form.style.setData(axis)
  form.input.setData(name)

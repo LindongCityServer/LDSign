@@ -16,7 +16,7 @@ def components(i, roads):
             "*": {"texture": f"ldy_{i}", "render_method": "opaque"}
         },
         "minecraft:transformation": {
-            "rotation": [0, -90 if roads[i][2] == "n" else 0, 0]
+            "rotation": [0, -90 if roads[i][2].endswith("n") else 0, 0]
         },
     }
 
@@ -24,8 +24,10 @@ def components(i, roads):
 def build():
     src = ROOT / "assets"
     files = {p.relative_to(src).as_posix(): p.read_bytes()
-             for p in src.rglob("*") if p.is_file()}
+             for p in src.rglob("*") if p.is_file() and not p.name.startswith("page")}
     roads = read(ROOT / "order.json")
+    locked=read(ROOT/'original-order.json')
+    if roads[:len(locked)]!=locked:raise ValueError('Historical slot mapping changed')
     atlas = read(src / "RP/textures/terrain_texture.json")
     textures = atlas["texture_data"]
     from custom import inject
@@ -34,7 +36,7 @@ def build():
         files[f"BP/functions/ldsy_{key}.mcfunction"]
         files[f"BP/functions/ldsy_parts/{key}.mcfunction"]
     for i, (name, py, axis) in enumerate(roads):
-        if axis not in ("e", "n") or not name or not py:
+        if axis not in ("e", "n", "be", "bn") or not name or not py:
             raise ValueError(i)
         textures[f"ldy_{i}"] = {"textures": f"textures/blocks/ldy_{i}"}
     for item in textures.values():
@@ -45,7 +47,7 @@ def build():
         block = data["minecraft:block"]
         slots = list(range(min(8, len(roads) - start)))
         block["description"] = {
-            "identifier": f"ldsy:road{start // 8}", "states": {"ldsy:slot": slots}
+            "identifier": f"ldsy:road{start // 8}", "states": {"ldsy:slot": slots if len(slots)>1 else [0,1]}
         }
         block["components"].update(components(start, roads))
         block["permutations"] = [
