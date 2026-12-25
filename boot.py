@@ -2,6 +2,11 @@ import json,os,sys,zipfile
 from pathlib import Path
 home=Path(__file__).resolve().parent
 root=home.parent
+# Load the BDS runtime before importing native LevelDB/Pillow on older Windows hosts.
+runtime=root/'msvcp140.dll'
+if os.name=='nt' and runtime.is_file():
+    import ctypes
+    _bds_msvcp=ctypes.WinDLL(str(runtime))
 base=home/'compiler'
 if sys.argv[1:]==['--smoke']:
     root=home/'smoke'
