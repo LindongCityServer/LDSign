@@ -4,7 +4,7 @@
 
 牌面色带铺满上部 44 行，下部 20 行保留副名称。文字和色带按原 RGB 值的 92% 输出。细杆为灰色 #909498。
 
-[机制、版本差异、压测与规划](MECHANISMS.md)
+[生产部署与重启手册](DEPLOYMENT.md) · [机制、版本差异、压测与规划](MECHANISMS.md)
 
 在创造模式的建筑分类展开“临东路牌”，可取杆子、蓝牌、绿牌和棕牌。自下而上放两节杆和一块牌头。底座只在下节杆显示。旧杆可右键完整牌体补底座。需 ldsign.edit 标签才能编辑。
 
@@ -22,7 +22,9 @@
 
 日常 python pack.py 只用标准库。python test.py 另需 Pillow 和 Node.js 26。部署增量编译前安装 Pillow 13、playwright 和本机 Edge，设置 LDSIGN_CN 指向 HarmonyOS Sans SC Bold 的 TTF 文件。python -X utf8 rebuild.py 是维护命令，会重制基础库前 160 项的拼音、重绘所有牌面和字库并生成模型。常规重启不要运行它。旧 atlas.py 和 prepare.py 属于早期实验，不用于当前版本。
 
-启动器在打开新日志之前、确认上个进程退出后调用 publish.before_start(server, world)。server 为服务目录 Path，world 为世界名。直接运行 BDS 不会调用。保留上一轮 city.log 的 LDSIGN_QUEUE。freeze.py 按主名称、副名称、款式和可选尽头方向去重，追加编号。无新增时跳过渲染。有新增时更新两个包和世界引用，客户端获取新版本后加载相应区块时转换方块。请勿并行运行启动器或重排 order.json。运行副本升级时须保留追加项和对应 PNG。
+生产服使用 [CMD 串行启动流程](DEPLOYMENT.md#启动器如何串联)。以下说明仅适用于测试服。
+
+测试服启动器在打开新日志之前、确认上个进程退出后调用 publish.before_start(server, world)。server 为服务目录 Path，world 为世界名。直接运行 BDS 不会调用。保留上一轮 city.log 的 LDSIGN_QUEUE。freeze.py 按主名称、副名称、款式和可选尽头方向去重，追加编号。无新增时跳过渲染。有新增时更新两个包和世界引用，客户端获取新版本后加载相应区块时转换方块。请勿并行运行启动器或重排 order.json。运行副本升级时须保留追加项和对应 PNG。
 
 ## 预设路牌
 
