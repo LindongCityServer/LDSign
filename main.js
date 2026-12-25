@@ -1,5 +1,5 @@
 import {world,system,BlockPermutation} from "@minecraft/server"
-import {CustomForm,ObservableString,ObservableBoolean} from "@minecraft/server-ui"
+import {CustomForm,ObservableString,ObservableBoolean,ObservableNumber} from "@minecraft/server-ui"
 import {roads} from "./index.js"
 import {compose} from './compose.js'
 const custom=b=>b.typeId.startsWith('ldsy:custom_')
@@ -51,46 +51,89 @@ function select(b,i){
 async function show(p,b){
  if(!valid(p,b))return
  const original=b.permutation,old=current(b)
- const f=new CustomForm(p,'临东路牌'),input=new ObservableString('',{clientWritable:true}),status=new ObservableString('')
- let page=0,closed=false
+ const f=new CustomForm(p,'临东路牌')
+ const style=new ObservableNumber(old[2]==='n'?1:0,{clientWritable:true})
+ const axis=()=>style.getData()===1?'n':'e'
+ const input=new ObservableString(custom(b)?old[0]:'',{clientWritable:true})
+ const status=new ObservableString(''),switchLabel=new ObservableString('')
+ const canPrev=new ObservableBoolean(false),canNext=new ObservableBoolean(false)
+ const ready=new ObservableBoolean(false)
  const slots=Array.from({length:3},()=>({label:new ObservableString(''),visible:new ObservableBoolean(false),id:-1}))
- const canPrev=new ObservableBoolean(false),canNext=new ObservableBoolean(false),ink=new ObservableBoolean(false),preview=new ObservableString("")
- function apply(i){
-  if(closed)return
-  const s=input.getData().trim()
-  if(!valid(p,b)||(custom(b)&&current(b)[0]!==old[0])||!b.permutation.matches(original.type.id,original.getAllStates())){status.setData('路牌或权限已变动，请重新打开');return}
-  if(i===-2){
-   const result=compose(s)
+ let editing=custom(b),page=0,closed=false,query='',draft=old[0]
+ function proposal(){
+  const name=input.getData().trim()
+  const id=roads.findIndex(([n,,a])=>n===name&&a===axis())
+  if(id>=0)return {id,name,py:roads[id][1]}
+  return {id,name,...compose(name)}
+ }
+ function apply(id){
+  if(closed||![0,1].includes(style.getData()))return
+  if(!valid(p,b)||(custom(b)&&current(b)[0]!==old[0])||!b.permutation.matches(original.type.id,original.getAllStates())){
+   status.setData('路牌或权限已变动，请重新打开')
+   return
+  }
+  if(editing){
+   if(id!==undefined)return
+   const result=proposal()
    if(result.error)return
-   writeName(b,s,old[2],result.slots)
-  }else if(i>=0)select(b,i)
-  else return
-  closed=true;f.close()
+   if(result.id>=0)select(b,result.id)
+   else writeName(b,result.name,axis(),result.slots)
+  }else{
+   if(!slots.some(v=>v.id===id)||roads[id]?.[2]!==axis())return
+   select(b,id)
+  }
+  closed=true
+  f.close()
  }
  function redraw(){
   if(closed)return
-  const q=normal(input.getData().slice(0,64)),hits=[]
-  names.forEach((n,i)=>{if(n.includes(q))hits.push(i)})
-  const pages=Math.max(1,Math.ceil(hits.length/3));page=Math.max(0,Math.min(page,pages-1))
-  status.setData(hits.length?'共 '+hits.length+' 个牌面　'+(page+1)+' / '+pages:'未找到对应牌面')
+  switchLabel.setData(editing?'返回预设':'自定义路名')
+  const hits=[],q=normal(input.getData().slice(0,64))
+  if(!editing)names.forEach((n,i)=>{if(roads[i][2]===axis()&&n.includes(q))hits.push(i)})
+  const pages=Math.max(1,Math.ceil(hits.length/3))
+  page=Math.max(0,Math.min(page,pages-1))
+  if(editing){
+   const r=proposal()
+   status.setData(r.error||(r.name+'  ·  '+(r.id>=0?'使用预设':'字库拼接')+'\n'+r.py))
+   ready.setData(!r.error)
+  }else{
+   status.setData(hits.length?'预设  '+(page+1)+' / '+pages:'该方向无匹配，可切换款式或自定义')
+   ready.setData(false)
+  }
   slots.forEach((v,k)=>{
-   const i=hits[3*page+k];v.id=i??-1
+   const i=hits[3*page+k]
+   v.id=i??-1
    v.visible.setData(i!==undefined)
-   if(i!==undefined)v.label.setData(roads[i][0]+(roads[i][2]==='e'?'　东西 · 蓝':'　南北 · 绿'))
+   if(i!==undefined)v.label.setData(roads[i][0])
   })
-  canPrev.setData(page>0);canNext.setData(page+1<pages)
-  const name=input.getData().trim(),result=compose(name)
-  ink.setData(!!result.slots)
-  if(result.slots)preview.setData('自定义 · '+(old[2]==='n'?'南北':'东西')+' · '+result.py)
-  else if(!hits.length)status.setData(result.error)
-
+  canPrev.setData(page>0)
+  canNext.setData(page+1<pages)
  }
- f.label('当前　'+old[0]);f.textField('搜索路名或拼音，输入 2 至 6 字可自定义（可含数字）',input)
+ f.dropdown('款式',style,[{label:'东西 · 蓝',value:0},{label:'南北 · 绿',value:1}])
+ const prompt=new ObservableString('')
+ function refresh(){
+  page=0
+  prompt.setData(editing?'路名（2 至 6 字，可含数字）':'搜索路名或拼音')
+  redraw()
+ }
+ f.textField(prompt,input)
  f.label(status)
- for(const v of slots){f.spacer({visible:v.visible});f.button(v.label,()=>apply(v.id),{visible:v.visible})}
- f.button(preview,()=>apply(-2),{visible:ink})
+ f.button('应用',()=>apply(),{visible:ready})
+ for(const v of slots)f.button(v.label,()=>apply(v.id),{visible:v.visible})
+ f.button(switchLabel,()=>{
+  if(editing)draft=input.getData()
+  else{
+   query=input.getData()
+   if(query.trim()&&!compose(query.trim()).error)draft=query.trim()
+  }
+  editing=!editing
+  input.setData(editing?draft:query)
+  refresh()
+ })
  f.multiButtonRow([{label:'上页',onClick:()=>{page--;redraw()},options:{visible:canPrev}},{label:'取消',onClick:()=>{closed=true;f.close()}},{label:'下页',onClick:()=>{page++;redraw()},options:{visible:canNext}}])
- input.subscribe(()=>{page=0;redraw()});redraw()
+ input.subscribe(refresh)
+ style.subscribe(refresh)
+ refresh()
  try{await f.show()}finally{closed=true}
 }
 world.beforeEvents.playerInteractWithBlock.subscribe(e=>{

@@ -8,9 +8,9 @@ def inject(files, textures, root):
     for pack in ['BP','RP']:
         path = pack+'/manifest.json'
         manifest = json.loads(files[path])
-        manifest['header']['version'] = [1,2,1]
+        manifest['header']['version'] = [1,2,2]
         if pack == 'BP':
-            manifest['dependencies'][0]['version'] = [1,2,1]
+            manifest['dependencies'][0]['version'] = [1,2,2]
         put(path, manifest)
     for axis in 'en':
         key = 'custom_'+axis
@@ -44,11 +44,11 @@ def inject(files, textures, root):
           for tile in range(16):
             key = 'slot'+str(len(models))
             aliases[key] = 'geometry.ldsy_'+key
-            x = (j-5)*1.58
-            uv = [tile%4*32, tile//4*64+256*axis]
-            cubes = [dict(origin=[sign*x-1.56,0.5,z],size=[3.12,7.5,0.1],
-                          uv={side:dict(uv=uv,uv_size=[32,64])})
-                     for side,sign,z in [('north',1,-0.94),('south',-1,0.84)]]
+            x = (5-j)*1.58
+            uv = [(tile%4+1)*32, tile//4*64+256*axis]
+            cubes = [dict(origin=[sign*x-1.56,0.5,z],size=[3.12,7.5,0.04],
+                          uv={side:dict(uv=uv,uv_size=[-32,64])})
+                     for side,sign,z in [('north',1,-0.81),('south',-1,0.77)]]
             models.append(dict(description=dict(identifier=aliases[key],texture_width=128,texture_height=512,
                 visible_bounds_width=3,visible_bounds_height=2,visible_bounds_offset=[0,0,0]),
                 bones=[dict(name='label',pivot=[0,0,0],rotation=[0,-90*axis,0],cubes=cubes)]))
