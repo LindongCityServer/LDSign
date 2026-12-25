@@ -63,23 +63,31 @@ def compile_bus(server,log,world=None):
     if refs is not None:
         refs.update(i for i,row in enumerate(slots) if row in pending)
         if max(refs)>=len(slots):raise ValueError('missing bus slot history')
-    if log.exists():
-        with log.open(encoding='utf8',errors='replace') as f:
-            for line in f:
-                m=re.search(r'LDSIGN_BUS (%5B\S+)',line)
-                if not m:continue
-                try:
-                    name,ids=json.loads(unquote(m[1]))
-                    if not isinstance(name,str) or not isinstance(ids,list) or not 1<=len(ids)<=6:continue
-                    if len({k for k,i,start in ids})!=len(ids):continue
-                    def valid(db):
-                        return all(k in db and type(i)==int and 0<=i<len(db[k][1]) and type(start)==bool
-                                   and norm(db[k][1][i])==norm(name) for k,i,start in ids) and any(
-                                   name in db[k][1] for k,i,start in ids)
-                    if not (valid(routes) or valid(previous)):continue
-                except (ValueError,KeyError,IndexError,TypeError):continue
-                if [name,ids] not in slots:slots.append([name,ids])
-                if refs is not None:refs.add(slots.index([name,ids]))
+    # A saved request may outlive the console log (rotation, truncation, filtered warnings).
+    def requests():
+        yield from pending
+        if log.exists():
+            with log.open(encoding='utf8',errors='replace') as f:
+                for line in f:
+                    m=re.search(r'LDSIGN_BUS (%5B\S+)',line)
+                    if m:
+                        try:yield json.loads(unquote(m[1]))
+                        except ValueError:continue
+
+    before=len(slots)
+    for row in requests():
+        try:
+            name,ids=row
+            if not isinstance(name,str) or not isinstance(ids,list) or not 1<=len(ids)<=6:continue
+            if len({k for k,i,start in ids})!=len(ids):continue
+            def valid(db):
+                return all(k in db and type(i)==int and 0<=i<len(db[k][1]) and type(start)==bool
+                           and norm(db[k][1][i])==norm(name) for k,i,start in ids) and any(
+                           name in db[k][1] for k,i,start in ids)
+            if not (valid(routes) or valid(previous)):continue
+        except (ValueError,KeyError,IndexError,TypeError):continue
+        if row not in slots:slots.append(row)
+        if refs is not None:refs.add(slots.index(row))
     if refs is not None:
         for slot,row in replaced:
             if row not in slots:refs.add(slot)
@@ -134,6 +142,7 @@ def compile_bus(server,log,world=None):
     for path in CACHE.glob('*.png'):
         if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
             path.unlink()
+    print('[LDSign] bus added',len(slots)-before,'active',len(active)-1,'pending',len(pending),'tiles',len(keep),flush=True)
     return revision
 def version():
     return [1,15,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

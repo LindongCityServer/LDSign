@@ -53,6 +53,16 @@ def verify():
             assert set(state['active'])==refs
             assert {f.stem for f in bus.CACHE.glob('*.png')}=={k for v in state['tiles'].values() for k in v}
             if 1 in refs:assert state['tiles']['1']==a['tiles']['1']
+        # New station, no log, then both sources report the same request.
+        request=['青年大街',[[keys[0],1,False]]]
+        log.unlink()
+        with patch('bus_refs.scan',side_effect=lambda *args:({0},[request])):
+            rev=bus.compile_bus(root,log,'test')
+            result=bus.load()
+            assert result['slots'][-1]==request and result['active']==[0,4]
+            assert len(result['tiles']['4'])==7
+            log.write_text('LDSIGN_BUS '+quote(bus.encode(request)))
+            assert bus.compile_bus(root,log,'test')==rev and bus.load()==result
         print('bus tests OK')
 
 if __name__=='__main__':verify()
