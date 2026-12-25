@@ -40,3 +40,23 @@ for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['临东大马�
  assert.match(b.result,expected)
 }
 console.log('DDUI mock OK')
+let interact
+world.beforeEvents={playerInteractWithBlock:{subscribe(fn){interact=fn}}}
+const full=readFileSync(new URL('./main.js',import.meta.url),'utf8').replace(/^import .*$/gm,'')
+let calls=0
+Function('world','system','roads',full)(world,{run(){calls++}},roads)
+const stack=[]
+function place(typeId){
+ const i=stack.length
+ stack.push({typeId,above:()=>stack[i+1],below:(n=1)=>stack[i-n],dimension,location:{}})
+}
+for(const type of ['ldsy:pole','ldsy:pole','ldsy:nanshuncheng']){
+ place(type)
+ for(const block of stack){
+  const event={player:{...p,id:Math.random()},block,cancel:false}
+  interact(event)
+  assert.equal(event.cancel,stack.length===3)
+ }
+}
+assert.equal(calls,3)
+console.log('Placement OK')

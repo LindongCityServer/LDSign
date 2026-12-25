@@ -136,17 +136,25 @@ async function show(p,b){
  refresh()
  try{await f.show()}finally{closed=true}
 }
+function completeHead(block){
+ let top=block
+ for(let i=0;i<2&&top?.typeId==='ldsy:pole';i++)top=top.above()
+ return head(top)&&top.below()?.typeId==='ldsy:pole'&&top.below(2)?.typeId==='ldsy:pole'?top:undefined
+}
 world.beforeEvents.playerInteractWithBlock.subscribe(e=>{
  const p=e.player,block=e.block
  if(!p.hasTag('ldsign.edit')||!(head(block)||block.typeId==='ldsy:pole'))return
+ // Leave unfinished assemblies to normal block placement.
+ let top
+ try{top=completeHead(block)}catch{return}
+ if(!top)return
  e.cancel=true
  if(e.isFirstEvent===false||active.has(p.id))return
- const id=p.id,dim=block.dimension,loc=block.location
+ const id=p.id,dim=block.dimension,loc=top.location
  active.add(id)
  system.run(async()=>{
   try{
-   let b=dim.getBlock(loc)
-   for(let i=0;i<2&&b?.typeId==='ldsy:pole';i++)b=b.above()
+   const b=dim.getBlock(loc)
    if(head(b))await show(p,b)
   }catch(err){console.warn(String(err))}finally{active.delete(id)}
  })

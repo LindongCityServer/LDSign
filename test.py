@@ -25,11 +25,11 @@ for(const [s] of roads)if(s.length>=2&&s.length<=6)assert.equal(compose(s).slots
         for length in range(2,7):
             slots=[models[16*(11*axis+6+2*i-length)+1]['bones'][0] for i in range(length)]
             assert all(b['rotation'][1]==-90*axis for b in slots)
-            assert slots[0]['cubes'][0]['origin'][0]>slots[-1]['cubes'][0]['origin'][0]
+            assert (slots[0]['cubes'][0]['origin'][0]>slots[-1]['cubes'][0]['origin'][0]) == bool(axis)
             for bone in slots:
                 for cube in bone['cubes']:
                     face=next(iter(cube['uv'].values()))
-                    assert face['uv_size']==[-32,64] and 32<=face['uv'][0]<=128
+                    assert face['uv_size']==[(-32 if axis else 32),64] and face['uv'][0]==32*(1+axis)
             for a,b in zip(slots,reversed(slots)):
                 assert a['cubes'][0]['origin'][0]==b['cubes'][1]['origin'][0]
 print('OK')

@@ -1,4 +1,6 @@
-# LDSign 1.2.2 字库实验版
+# LDSign 1.2.3 字库实验版
+
+手动搭建时自下而上放两节 ldsy:pole，再放 ldsy:nanshuncheng 或 ldsy:qingniannan。结构完整后右键任一部分编辑。
 
 [机制、版本差异、压测与规划](MECHANISMS.md)
 
