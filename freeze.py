@@ -15,7 +15,9 @@ def append(rows):
     known=set(map(tuple,data))
     pending=[]
     for row in rows:
-        name,en,axis=row
+        if len(row) not in (3,4):continue
+        name,en,axis=row[:3]
+        if len(row)==4 and row[3] not in (('s','n') if axis.endswith('n') else ('w','e')):continue
         if tuple(row) in known or axis not in AXES:continue
         if not all(s.strip() and len(s.encode('utf-16-le'))<=limit*2 and not re.search(r'[\x00-\x1f]',s) for s,limit in [(name,24),(en,32)]):continue
         known.add(tuple(row))
@@ -39,7 +41,7 @@ def requests(log):
         if match:
             try:
                 row=json.loads(unquote(match[1]))
-                if isinstance(row,list) and len(row)==3 and all(isinstance(v,str) for v in row):yield row
+                if isinstance(row,list) and len(row) in (3,4) and all(isinstance(v,str) for v in row):yield row
             except ValueError:pass
 
 if __name__=='__main__':

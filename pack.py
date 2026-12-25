@@ -35,7 +35,9 @@ def build():
     for key in ("nanshuncheng", "qingniannan"):
         files[f"BP/functions/ldsy_{key}.mcfunction"]
         files[f"BP/functions/ldsy_parts/{key}.mcfunction"]
-    for i, (name, py, axis) in enumerate(roads):
+    for i,row in enumerate(roads):
+        name,py,axis=row[:3]
+        if len(row)!=3 and (len(row)!=4 or row[3] not in (('s','n') if axis.endswith('n') else ('w','e'))):raise ValueError(i)
         if axis not in ("e", "n", "be", "bn") or not name or not py:
             raise ValueError(i)
         textures[f"ldy_{i}"] = {"textures": f"textures/blocks/ldy_{i}"}

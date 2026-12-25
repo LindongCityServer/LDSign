@@ -64,7 +64,10 @@ for color in range(3):
         im.save(folder/f'en{color}_{i}.png')
         optimize(folder/f'en{color}_{i}.png')
 with renderer() as render:
-    for a in AXES:render(['','',a],T/f'custom_{a}.png')
+    for a in AXES:
+        render(['','',a],T/f'custom_{a}.png')
+        for end in 'sn' if a.endswith('n') else 'we':
+            render(['','',a,end],T/f'custom_{a}_{end}.png')
     pole=Image.new('RGB',(256,136),'#606060')
     with Image.open(T/'custom_e.png') as base:
         pole.paste(base.convert('RGB').crop((0,128,256,136)),(0,128))

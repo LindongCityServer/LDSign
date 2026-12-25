@@ -11,7 +11,9 @@ class Value {
 let form
 class Form {
  constructor(){form=this;this.buttons=[]}
- dropdown(_,v,items){this.style=v;assert.deepEqual(items.map(x=>x.value),[0,1,2,3])}
+ dropdown(label,v,items){
+  if(label==='道路尽头'){this.end=v;this.ends=items;return}
+  this.style=v;assert.deepEqual(items.map(x=>x.value),[0,1,2,3])}
  textField(_,v){if(!this.input)this.input=v;else this.english=v}
  label(v){this.status=v}
  button(label,click,opt){this.buttons.push({label,click,opt})}
@@ -20,7 +22,7 @@ class Form {
 }
 const world={afterEvents:{playerPlaceBlock:{subscribe(){}},playerBreakBlock:{subscribe(){}},entityLoad:{subscribe(){}}}}
 const source=readFileSync(new URL('./main.js',import.meta.url),'utf8').split('world.beforeEvents')[0].replace(/^import .*$/gm,'')
-const show=Function('roads','compose','world','CustomForm','ObservableNumber','ObservableString','ObservableBoolean','BlockPermutation',source+'\nreturn show')(roads,compose,world,Form,Value,Value,Value,{resolve:id=>id})
+const show=Function('roads','compose','world','CustomForm','ObservableNumber','ObservableString','ObservableBoolean','BlockPermutation',source+'\nreturn show')(roads,compose,world,Form,Value,Value,Value,{resolve:(id,state)=>{b.state=state;return id}})
 const dimension={spawnEntity:()=>({setRotation(){},setProperty(){},setDynamicProperty(){}})}
 const p={dimension,isValid:true,hasTag:()=>true,location:{x:0,y:0,z:0}}
 const b={dimension,x:0,y:0,z:0,typeId:'ldsy:nanshuncheng',isValid:true,below:()=>({typeId:'ldsy:pole',below:()=>null,permutation:{getState:()=>true}}),center:()=>p.location,
@@ -41,6 +43,21 @@ for(const [name,axis,expected] of [['临东路',0,/^ldsy:road/],['星河路',1,/
  form.buttons[0].click()
  await task
  assert.match(b.result,expected)
+}
+for(const axis of [0,1,2,3]){
+ for(const value of [1,2]){
+  const task=show(p,b)
+  form.end.setData(2)
+  form.style.setData(axis)
+  assert.equal(form.end.getData(),axis%2?0:2)
+  form.end.setData(value)
+  assert.equal(form.ends[value].label.getData(),(axis%2?['','南端','北端']:['','西端','东端'])[value])
+  form.input.setData(axis%2?'建业街':'临东路')
+  form.buttons.at(-1).click()
+  form.buttons[0].click()
+  await task
+  if(b.result.includes('custom'))assert.equal(b.state['ldsy:end'],value)
+ }
 }
 console.log('DDUI mock OK')
 let interact

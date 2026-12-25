@@ -25,10 +25,16 @@ def fit(text,key):
     return int(gap*1000+.5)/1000,int(min(1,limit/(w or 1))*1000+.5)/1000
 
 def face(row,mode):
-    name,en,a=row
+    name,en,a=row[:3]
+    end=row[3] if len(row)>3 else ''
+    arrow='dual_arrow'
+    if end:
+        left,right=mode.split('_')
+        if end not in (left[0],right[0]):raise ValueError(row)
+        arrow='left_circle_right_arrow' if end==left[0] else 'left_arrow_right_circle'
     color=fields['signColor']['options'][2 if a.startswith('b') else int(a=='n')]['value']
     v=dict(roadName=name,roadNamePinyin=en,signColor=dim(color))
-    for k,val in [('directionMode',mode),('arrowMode','dual_arrow')]:
+    for k,val in [('directionMode',mode),('arrowMode',arrow)]:
         for tag,value in fields[k]['selectVariableValues'][val].items():v['select.'+k+'.'+tag]=value
     for k in ['roadName','roadNamePinyin']:
         v['fit.'+k+'.letterSpacing'],v['fit.'+k+'.scaleX']=fit(v[k],k)

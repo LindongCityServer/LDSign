@@ -8,12 +8,16 @@ function labels(b){
 }
 
 const styles=['e','n','be','bn']
-const keyOf=(name,en,a)=>JSON.stringify([name,en,a])
+const ends=a=>a.endsWith('n')?['','s','n']:['','w','e']
+const blockEnd=b=>ends(b.typeId.slice(12))[b.permutation.getState('ldsy:end')??0]
+const keyOf=(name,en,a,end)=>JSON.stringify(end?[name,en,a,end]:[name,en,a])
 const index=new Map(roads.map((r,i)=>[keyOf(...r),i]))
-function queue(name,en,a){
- console.warn('LDSIGN_QUEUE '+encodeURIComponent(keyOf(name,en,a)))
+function queue(name,en,a,end){
+ console.warn('LDSIGN_QUEUE '+encodeURIComponent(keyOf(name,en,a,end)))
 }
-function writeName(b,name,axis,slots,en){
+function writeName(b,name,axis,slots,en,end=''){
+ const state=ends(axis).indexOf(end)
+ if(state<0)throw Error('invalid endpoint')
  const old=custom(b)?labels(b):[]
  const label=b.dimension.spawnEntity('ldsy:label',b.center())
  try{
@@ -33,10 +37,10 @@ function writeName(b,name,axis,slots,en){
     label.setProperty('ldsy:t'+i/3,value)
    }
   }
-  b.setPermutation(BlockPermutation.resolve('ldsy:custom_'+axis))
+  b.setPermutation(BlockPermutation.resolve('ldsy:custom_'+axis,{'ldsy:end':state}))
  }catch(e){label.remove();throw e}
  old.forEach(e=>e.remove())
- queue(name,en,axis)
+ queue(name,en,axis,end)
 }
 function setFoot(b){
  if(b?.typeId!=='ldsy:pole')return
@@ -60,12 +64,13 @@ world.afterEvents.entityLoad.subscribe(({entity})=>{
   const name=entity.getDynamicProperty('ldsy:name'),axis=b.typeId.slice(12)
   if(!name)return
   const en=entity.getDynamicProperty('ldsy:en')
-  const id=en?index.get(keyOf(name,en,axis)):roads.findIndex(r=>r[0]===name&&r[2]===axis)
+  const end=blockEnd(b)
+  const id=en?index.get(keyOf(name,en,axis,end)):roads.findIndex(r=>r[0]===name&&r[2]===axis&&(r[3]??'')===end)
   if(id>=0)select(b,id)
-  else if(en)queue(name,en,axis)
+  else if(en)queue(name,en,axis,end)
   else{
    const result=compose(name)
-   if(result.slots)writeName(b,name,axis,result.slots,result.py||name)
+   if(result.slots)writeName(b,name,axis,result.slots,result.py||name,end)
   }
  })
 })
@@ -77,7 +82,7 @@ const head=b=>b&&/^ldsy:(nanshuncheng|qingniannan|live|live_ns|custom_b?[en]|roa
 function current(b){
  if(custom(b)){
   const e=labels(b)[0]
-  return [e?.getDynamicProperty('ldsy:name')??'',e?.getDynamicProperty('ldsy:en')??'',b.typeId.slice(12)]
+  return [e?.getDynamicProperty('ldsy:name')??'',e?.getDynamicProperty('ldsy:en')??'',b.typeId.slice(12),blockEnd(b)]
  }
  if(b.typeId.startsWith('ldsy:road'))return roads[Number(b.typeId.slice(9))*8+b.permutation.getState('ldsy:slot')]??roads[Number(b.typeId.slice(9))*8]
  if(b.typeId.startsWith('ldsy:live'))return [letters.map((v,i)=>v[b.permutation.getState('ldsy:g'+i)]).join(''),'',b.typeId.endsWith('_ns')?'n':'e']
@@ -97,6 +102,18 @@ async function show(p,b){
  const f=new CustomForm(p,'编辑路牌')
  const style=new ObservableNumber(styles.indexOf(old[2]),{clientWritable:true})
  const axis=()=>styles[style.getData()]
+ const terminal=new ObservableNumber(ends(old[2]).indexOf(old[3]??''),{clientWritable:true})
+ const firstEnd=new ObservableString(''),secondEnd=new ObservableString('')
+ const endpoint=()=>ends(axis())[terminal.getData()]
+ let vertical=axis().endsWith('n')
+ function updateDirection(){
+  const next=axis().endsWith('n')
+  firstEnd.setData(next?'南端':'西端')
+  secondEnd.setData(next?'北端':'东端')
+  if(next!==vertical)terminal.setData(0)
+  vertical=next
+ }
+ updateDirection()
  const input=new ObservableString(custom(b)?old[0]:'',{clientWritable:true})
  const english=new ObservableString(old[1]||'',{clientWritable:true})
  let previousName=old[0],autoEnglish=compose(old[0]).py||''
@@ -114,11 +131,11 @@ async function show(p,b){
   if(!py)return {error:'填写道路副名称，可用拼音或英文。'}
   if(py.length>32)return {error:'副名称最多 32 个字符，请缩短后再保存。'}
   if(/[\x00-\x1f]/.test(name+py))return {error:'请将每个名称写在一行。'}
-  const id=index.get(keyOf(name,py,axis()))??-1
+  const id=index.get(keyOf(name,py,axis(),endpoint()))??-1
   return {id,name,slots:result.slots,py,deferred:result.slots.includes(0)||!/^[ -~]+$/.test(py)}
  }
  function apply(id){
-  if(closed||![0,1,2,3].includes(style.getData()))return
+  if(closed||![0,1,2].includes(terminal.getData())||![0,1,2,3].includes(style.getData()))return
   if(!valid(p,b)||(custom(b)&&keyOf(...current(b))!==keyOf(...old))||!b.permutation.matches(original.type.id,original.getAllStates())){
    status.setData('未保存。请靠近完整路牌，确认编辑权限后重新打开。')
    return
@@ -128,20 +145,32 @@ async function show(p,b){
    const result=proposal()
    if(result.error)return
    if(result.id>=0)select(b,result.id)
-   else writeName(b,result.name,axis(),result.slots,result.py)
+   else writeName(b,result.name,axis(),result.slots,result.py,endpoint())
   }else{
    if(!slots.some(v=>v.id===id)||roads[id]?.[2]!==axis())return
-   select(b,id)
+   const [name,en]=roads[id]
+   const exact=index.get(keyOf(name,en,axis(),endpoint()))
+   if(exact!==undefined)select(b,exact)
+   else writeName(b,name,axis(),compose(name).slots,en,endpoint())
   }
   closed=true
   f.close()
  }
  function redraw(){
   if(closed)return
+  checkEnd()
   showEnglish.setData(editing)
   switchLabel.setData(editing?'从预设选择':'自己填写路名')
   const hits=[],q=normal(input.getData().slice(0,64))
-  if(!editing)names.forEach((n,i)=>{if(roads[i][2]===axis()&&n.includes(q))hits.push(i)})
+  if(!editing){
+   const seen=new Set()
+   names.forEach((n,i)=>{
+    const [name,en,a]=roads[i]
+    if(a!==axis()||!n.includes(q))return
+    const base=keyOf(name,en,a)
+    if(!seen.has(base)){hits.push(i);seen.add(base)}
+   })
+  }
   const pages=Math.max(1,Math.ceil(hits.length/3))
   page=Math.max(0,Math.min(page,pages-1))
   if(editing){
@@ -162,6 +191,7 @@ async function show(p,b){
   canNext.setData(page+1<pages)
  }
  f.dropdown('款式',style,[{label:'东西 · 蓝',value:0},{label:'南北 · 绿',value:1},{label:'棕色 · 东西',value:2},{label:'棕色 · 南北',value:3}])
+ f.dropdown('道路尽头',terminal,[{label:'无',value:0},{label:firstEnd,value:1},{label:secondEnd,value:2}])
  const prompt=new ObservableString('')
  function refresh(){
   page=0
@@ -171,8 +201,19 @@ async function show(p,b){
  f.textField(prompt,input)
  f.textField('道路副名称（最多 32 字，可改写拼音）',english,{visible:showEnglish})
  f.label(status)
+ const changeEnd=new ObservableBoolean(false)
+ function checkEnd(){
+  changeEnd.setData(!editing&&!!old[0]&&!!old[1]&&axis()===old[2]&&endpoint()!==(old[3]??''))
+ }
  f.button('保存路牌',()=>apply(),{visible:ready})
  for(const v of slots)f.button(v.label,()=>apply(v.id),{visible:v.visible})
+ f.button('只修改当前路牌的尽头',()=>{
+  if(!changeEnd.getData())return
+  editing=true
+  input.setData(old[0])
+  english.setData(old[1])
+  apply()
+ },{visible:changeEnd})
  f.button(switchLabel,()=>{
   if(editing)draft=input.getData()
   else{
@@ -197,7 +238,8 @@ async function show(p,b){
   }
   refresh()
  })
- style.subscribe(refresh)
+ terminal.subscribe(refresh)
+ style.subscribe(()=>{if(styles[style.getData()]){updateDirection();refresh()}})
  refresh()
  try{await f.show()}finally{closed=true}
 }

@@ -8,9 +8,9 @@ def inject(files, textures, root):
     for pack in ['BP','RP']:
         path = pack+'/manifest.json'
         manifest = json.loads(files[path])
-        manifest['header']['version'] = [1,7,len(json.loads((root/'order.json').read_bytes()))-160]
+        manifest['header']['version'] = [1,8,len(json.loads((root/'order.json').read_bytes()))-160]
         if pack == 'BP':
-            manifest['dependencies'][0]['version'] = [1,7,len(json.loads((root/'order.json').read_bytes()))-160]
+            manifest['dependencies'][0]['version'] = [1,8,len(json.loads((root/'order.json').read_bytes()))-160]
         put(path, manifest)
     for axis in ['e','n','be','bn']:
         key = 'custom_'+axis
@@ -23,6 +23,13 @@ def inject(files, textures, root):
         if axis.endswith('n'):
             c['minecraft:transformation'] = {'rotation':[0,-90,0]}
         b['description']['menu_category']=dict(category='none')
+        b['description']['states']={'ldsy:end':[0,1,2]}
+        b['permutations']=[]
+        for j,end in enumerate('sn' if axis.endswith('n') else 'we',1):
+            tex=key+'_'+end
+            textures[tex]={'textures':'textures/blocks/'+tex}
+            b['permutations'].append(dict(condition=f"q.block_state('ldsy:end') == {j}",
+                components={'minecraft:material_instances':{'*':dict(texture=tex,render_method='opaque')}}))
         put('BP/blocks/'+key+'.json',block)
 
     group='ldsy:signs'

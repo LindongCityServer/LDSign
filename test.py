@@ -55,8 +55,18 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
     from layout import dim
     from freeze import COLORS,AXES
     from PIL.ImageColor import getrgb
-    paths={f'ldy_{i}':a for i,(_,_,a) in enumerate(json.loads((ROOT/'order.json').read_bytes()))}
+    paths={f'ldy_{i}':a for i,(_,_,a,*_) in enumerate(json.loads((ROOT/'order.json').read_bytes()))}
     paths.update({'custom_'+a:a for a in AXES},nanshuncheng='e',qingniannan='n')
+    # Arrow tips at y=24 differ from the narrower circular end marker.
+    for a in AXES:
+        front='sn' if a.endswith('n') else 'ew'
+        for end in front:
+            k=f'custom_{a}_{end}'
+            paths[k]=a
+            im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
+            for y,order in [(24,front),(88,front[::-1])]:
+                for x,direction in [(13,order[0]),(242,order[1])]:
+                    assert (im.getpixel((x,y))[0]<150)==(direction==end),(k,x,y)
     for k,a in paths.items():
         im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
         color=getrgb(dim(COLORS[AXES.index(a)]))
