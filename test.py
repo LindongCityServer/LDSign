@@ -57,14 +57,14 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
     from PIL.ImageColor import getrgb
     paths={f'ldy_{i}':a for i,(_,_,a,*_) in enumerate(json.loads((ROOT/'order.json').read_bytes()))}
     paths.update({'custom_'+a:a for a in AXES},nanshuncheng='e',qingniannan='n')
-    # Arrow tips at y=24 differ from the narrower circular end marker.
+    # Arrow tips at y=22 differ from the narrower circular end marker.
     for a in AXES:
         front='sn' if a.endswith('n') else 'ew'
         for end in front:
             k=f'custom_{a}_{end}'
             paths[k]=a
             im=Image.open(Path(tmp)/f'RP/textures/blocks/{k}.png').convert('RGB')
-            for y,order in [(24,front),(88,front[::-1])]:
+            for y,order in [(22,front),(86,front[::-1])]:
                 for x,direction in [(13,order[0]),(242,order[1])]:
                     assert (im.getpixel((x,y))[0]<150)==(direction==end),(k,x,y)
     for k,a in paths.items():
@@ -77,9 +77,14 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
                     line=indexed.crop((38,y+top,218,y+bottom))
                     ink=line.point(lambda v:255 if abs(v-bg)>=2 else 0).getbbox()
                     assert ink and abs(ink[0]+ink[2]-180)<=1,(k,y,top,ink)
+        for y in (0,64):
+            for x in (9,217):
+                marker=im.crop((x,y+46,x+30,y+64)).getchannel('R').point(lambda v:255 if v<130 else 0)
+                rect=marker.getbbox()
+                assert rect and rect[3]==13 and rect[1]<=3,(k,x,y,rect)
         color=getrgb(dim(COLORS[AXES.index(a)]))
         # The 4x resampling kernel also covers the sharp color/white transition.
-        scale=1 if k.startswith('custom_') else 4
+        scale=4
         strip=Image.new('RGB',(1,64*scale),color)
         strip.paste((235,235,235),(0,44*scale,1,64*scale))
         strip=strip.resize((1,64),Image.Resampling.LANCZOS)

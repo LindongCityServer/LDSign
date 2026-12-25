@@ -10,6 +10,16 @@ source=(D/'road.svg').read_text('utf8').split('>',1)[1].split('</svg>')[0]
 source=source.replace('x="4" y="68" width="248" height="40"', 'x="0" y="64" width="256" height="44"')
 # Center both direction markers in the borderless 44px band.
 source=source.replace('<path d=', '<path transform="translate(0 -2)" d=').replace('y="92"', 'y="90"')
+# Share the subtitle style, including its baseline, on both compass labels.
+subtitle=re.search(r'<text [^>]+>{{roadNamePinyin}}',source)[0]
+def compass_style(match):
+    tag=match[0]
+    for key in ('y','font-family','font-size','font-weight'):
+        attr=key+'="[^"]+"'
+        tag=re.sub(attr,re.search(attr,subtitle)[0],tag)
+    return tag
+source=re.sub(r'<text [^>]+>(?={{select.directionMode.(?:left|right)Code}})',compass_style,source)
+
 def dim(value):
     return '#'+''.join(f'{round(int(value[i:i+2],16)*.92):02x}' for i in (1,3,5))
 def advance(c):
