@@ -161,6 +161,10 @@ def verify_pool():
     assert bus.layer_owners(slots,1,3)[2]==[0,2,2]
     assert bus.layer_owners(slots,3,3)[1]==[1,1,1]
     assert all(slogan(MESSAGES[0])[3].getpixel((x,13))==WHITE for x in (21,364))
+    from bus_render import RED,PAPER
+    for tile in coach_panel(None):
+        for y in (40,128,210):
+            assert [tile.getpixel((x,y)) for x in (125,128,130)]==[RED,PAPER,RED]
     assert all(coach_panel(None)[0].getpixel((x,52))==WHITE for x in (18,236))
     with TemporaryDirectory() as folder:
         root=Path(folder)

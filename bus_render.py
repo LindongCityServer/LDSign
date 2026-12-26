@@ -200,6 +200,7 @@ def coach_panel(card):
         for x in (17,235):
             d.rectangle((x,36,x+3,731),RED)
             for y in range(52,720,16):d.rectangle((x+1,y,x+2,y+1),WHITE)
+        for x in (124,130):d.rectangle((x,36,x+1,731),RED)
         for x,s in [(158,'促进公交事业发展 改善市民乘车环境'),(70,'讲文明 懂礼貌 爱护公交站务设施')]:
             for j,ch in enumerate(s):
                 if ch!=' ':put(im,ch,x,column_y(j,len(s),int(x==70),32,True),30,32,BLUE)
