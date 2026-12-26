@@ -49,6 +49,25 @@ def save_indexed(im,target,transparent=True):
     alpha={'transparency':0} if transparent and 0 in used else {}
     out.save(target,format='PNG',compress_level=9,optimize=True,bits=bits,**alpha)
 
+def layer_owners(slots,legacy,start):
+    # Stable across route refreshes and removal of the first pole using a pair.
+    seen={}
+    owners=[]
+    for j,row in enumerate(slots):
+        items=row[1]
+        city=row[2:]==['intercity']
+        ids=[]
+        for layer in (1,2,3):
+            if j<legacy:owner=j
+            elif not city and len(items)<=3-layer:owner=0
+            elif j<start:owner=j
+            else:
+                pair=items if city else items[3-layer::3]
+                owner=seen.setdefault((layer,city,row[0],encode(pair)),j)
+            ids.append(owner)
+        owners.append(ids)
+    return owners
+
 def compile_bus(server,log,world=None):
     CACHE.mkdir(parents=True,exist_ok=True)
     state=load()
@@ -82,9 +101,29 @@ def compile_bus(server,log,world=None):
                         except ValueError:continue
 
     before=len(slots)
+    legacy=state.get('legacy',before if state.get('tiles') else 1)
+    start=state.get('pool_start',before if state.get('tiles') else 1)
+    markers=src.with_name('places.json')
+    points=[]
+    if markers.exists() and not markers.with_suffix('.json.stale').exists():
+        try:
+            names={norm(stop):stop for line in routes.values() for stop in line[1]}
+            for m in json.loads(markers.read_bytes())['data']:
+                if m.get('category')!='bus-stop' or m.get('approx'):continue
+                xy=m.get('point')
+                if not isinstance(xy,list) or len(xy)!=2 or not all(type(z) in (float,int) and abs(z)<30000000 for z in xy):continue
+                name=next((names[norm(t)] for t in [m['dest'],*(m.get('aliases') or [])] if isinstance(t,str) and norm(t) in names),None)
+                if name:points.append([*xy,name])
+        except (KeyError,ValueError,TypeError,AttributeError):
+            points=[]
+            print('[LDSign] invalid places cache')
+    points=sorted(set(map(tuple,points)))
+    points=list(map(list,points))
     for row in requests():
         try:
-            name,ids=row
+            if not isinstance(row,list) or len(row) not in (2,3):continue
+            name,ids=row[:2]
+            if len(row)==3 and (row[2]!='intercity' or len(ids)>2):continue
             if not isinstance(name,str) or not isinstance(ids,list) or not 1<=len(ids)<=6:continue
             if len({k for k,i,start in ids})!=len(ids):continue
             def valid(db):
@@ -99,7 +138,7 @@ def compile_bus(server,log,world=None):
         for slot,row in replaced:
             if row not in slots:refs.add(slot)
             else:refs.add(slots.index(row))
-    from bus_render import Renderer,font_path
+    from bus_render import Renderer,font_path,fare_width
     digest=hashlib.sha256(b'regions-b-v1')
     for p in [ROOT/'bus_render.py',ROOT/'bus/buspai_01.png',ROOT/'glyphs.json',font_path()]:
         digest.update(p.read_bytes())
@@ -117,9 +156,12 @@ def compile_bus(server,log,world=None):
             save_indexed(im,tmp)
             tmp.replace(path)
         return key
-    renderer=Renderer(store)
+    renderer=Renderer(store,fare_width(routes))
+    digest.update(encode(renderer.fare_width))
     live=set(active)
-    for j,(name,ids) in enumerate(slots):
+    for j,slot in enumerate(slots):
+        name,ids=slot[:2]
+        city=slot[2:]==['intercity']
         if j not in live:
             hashes.append(None)
             dual.append(False)
@@ -133,22 +175,23 @@ def compile_bus(server,log,world=None):
             if matches:
                 at=i if i in matches else min(matches,key=lambda n:abs(n-i))
                 cards[-1]=[line,seq,at,at==0,times,*details]
-        dual.append(len({c[3] for c in cards if c})==2)
-        h=hashlib.sha256(digest.digest()+encode([name,cards])).hexdigest()
+        dual.append(not city and len({c[2] in (0,len(c[1])-1) for c in cards if c})==2)
+        h=hashlib.sha256(digest.digest()+encode([name,cards,city])).hexdigest()
         hashes.append(h)
         keys=state.get('tiles',{}).get(str(j),[])
         if state['hashes'][j:j+1]!=[h] or not keys or not available.issuperset(keys):
-            keys=renderer.panels(name,cards)
+            keys=renderer.panels(name,cards,city)
         tiles[str(j)]=keys
         keep.update(keys)
     renderer.close()
     registered=sorted(set(active)|{slot for slot,row in replaced})
-    revision=state['revision']+int(registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
-    write(CACHE/'index.json',encode(dict(routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
+    owners=layer_owners(slots,legacy,start)
+    revision=state['revision']+int(points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
+    write(CACHE/'index.json',encode(dict(pool_start=start,owners=owners,legacy=legacy,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
     for path in CACHE.glob('*.png'):
         if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
             path.unlink()
     print('[LDSign] bus added',len(slots)-before,'active',len(active)-1,'pending',len(pending),'tiles',len(keep),flush=True)
     return revision
 def version():
-    return [1,17,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    return [1,19,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

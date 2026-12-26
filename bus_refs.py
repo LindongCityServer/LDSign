@@ -68,7 +68,23 @@ def scan(server,world,replaced):
             if not chunks:raise ValueError('no subchunks')
         from bus import load
         state=load()
+        # Only the head identifies a pole. A shared panel can outlive its donor.
+        heads={base:slot for (base,slot),layers in blocks.items() if 4 in layers}
         for (base,slot),layers in blocks.items():
+            if base not in heads:refs.add(slot)
+        for base,slot in heads.items():
+            owners=state.get('owners')
+            if owners:
+                ids=[slot if slot<state['legacy'] else 0,*owners[slot],slot]
+                layers={i for i,n in enumerate(ids) if i in blocks.get((base,n),())}
+            else:
+                layers=blocks[base,slot]
+                if slot>=state.get('legacy',len(state['slots'])):
+                    old=state['slots'][slot]
+                    shared={0}
+                    if old[2:]!=['intercity']:
+                        shared.update(i for i in (1,2) if len(old[1])<=3-i)
+                    layers=layers|(blocks.get((base,0),set())&shared)
             row=replacements.get(base)
             if len(layers)==5 and row and row!=state['slots'][slot]:
                 replaced.append((slot,row))

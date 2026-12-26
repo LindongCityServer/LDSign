@@ -28,19 +28,32 @@ def verify_fares():
         for i in range(size//2):
             l,t,r,b=station_box(i,size)
             x,y,u,v=station_box(i+rows,size)
-            assert (t,b)==(y,v) and l-24==189-r==x-196==361-u==9
-            assert 8<=y<v<=239
+            assert (t,b)==(y,v) and l-25==193-r==x-201==369-u==9
+            assert 8<=y<v<=245
             if i:assert station_box(i-1,size)[3]+2<=t
     seq=['甲乙']*17
     base=stops(seq)
-    assert base.crop(station_box(8,17)).getcolors()!=[(147*13,1)]
-    assert base.crop(station_box(17,18)).getcolors()==[(147*13,1)]
+    assert base.crop(station_box(8,17)).getcolors()!=[(150*14,1)]
+    assert base.crop(station_box(17,18)).getcolors()==[(150*14,1)]
     assert marked(base,9,17).tobytes()!=base.tobytes()
-    assert base.getpixel((21,30))==5
+    assert base.getpixel((22,30))==1
     assert base.getpixel((21,36))==2
 
 def verify():
     verify_fares()
+    from bus_render import EDGE,NAVY,fare_width,slogan
+    assert fare_width({'a':[None]*4+['2元'],'b':[None]*4+['25元']})==96
+    for amount in ('2元','1.5元','25元'):
+        card=service('甲','乙',[],'',amount,96)
+        xs=[x for x in range(18,133) if any(card.getpixel((x,y))==NAVY for y in range(24))]
+        assert min(xs)<=29 and max(xs)>=120,(amount,min(xs),max(xs))
+    for label in ('104路','138路区间',''):
+        tiles=Renderer(lambda im:im).panels('甲',[[label,['甲','乙'],0,True,[]]]) if label else slogan(MESSAGES[0])
+        for im,(x,y,w,h) in zip(tiles,[(0,0,134,76),(134,0,250,76),(0,76,384,68),(0,144,384,256)]):
+            for j,c in enumerate(im.resize((w,h),0).tobytes()):
+                u,v=x+j%w,y+j//w
+                assert (c==EDGE)==(10<=u<374 and 10<=v<390 and not (12<=u<372 and 12<=v<388)),(label,u,v)
+
     with TemporaryDirectory() as d:
         root=Path(d)
         bus.CACHE=root/'cache'
@@ -121,3 +134,33 @@ def verify_rims():
             if i%16!=15:assert math.dist(end,rims[i+1]['pivot'][:2])<.0001
 
 if __name__=='__main__':verify_rims()
+
+def verify_pool():
+    from bus_render import slogan,coach_panel,WHITE
+    from bus_pack import inject_bus
+    from unittest.mock import patch
+    import json
+    a,b,c=[[k,0,True] for k in 'abc']
+    slots=[['',[]],['甲',[a,b]],['甲',[a,c]],['甲',[a],'intercity']]
+    owners=bus.layer_owners(slots,1,1)
+    assert owners==[[0,0,0],[0,1,1],[0,2,1],[3,3,3]]
+    assert bus.layer_owners(slots,1,3)[2]==[0,2,2]
+    assert bus.layer_owners(slots,3,3)[1]==[1,1,1]
+    assert all(slogan(MESSAGES[0])[3].getpixel((x,13))==WHITE for x in (21,364))
+    assert all(coach_panel(None)[0].getpixel((x,52))==WHITE for x in (18,236))
+    with TemporaryDirectory() as folder:
+        root=Path(folder)
+        for key in ['blank','live']:(root/(key+'.png')).write_bytes(key.encode())
+        state=dict(registered=[0,2],active=[0,2],legacy=1,owners=owners,slots=slots,
+            points=[],routes={},dual=[False]*4,tiles={'0':['blank']*25,'2':['live']*25})
+        files={p+'/manifest.json':b'{"header":{},"dependencies":[{}]}' for p in ('BP','RP')}
+        files['BP/item_catalog/crafting_item_catalog.json']=bus.encode({'minecraft:crafting_items_catalog':dict(categories=[dict(groups=[dict(items=[],group_identifier=dict(name='test'))])])})
+        for lang in ('zh_CN','en_US'):files['RP/texts/'+lang+'.lang']=b''
+        with patch('bus_pack.CACHE',root),patch('bus_pack.load',return_value=state),patch('bus_pack.version',return_value=[1,19,1]):
+            inject_bus(files,{})
+        assert 'BP/blocks/bus1_4.json' not in files
+        assert 'BP/blocks/bus2_3.json' not in files
+        assert b'lsb1' in files['BP/blocks/bus1_3.json']
+    print('shared panels survive donor removal OK')
+
+if __name__=='__main__':verify_pool()

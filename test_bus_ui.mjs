@@ -13,6 +13,7 @@ class Form {
  constructor(){form=this;this.buttons=[];this.labels=[];this.images=[]}
  textField(_,v){this.input=v}
  dropdown(){}
+ toggle(_,v){this.city=v}
  label(v){this.info=v}
  button(label,click,opts){this.images.push(opts?.imageDetails?.imageSrc);this.labels.push(label);this.buttons.push(click)}
  multiButtonRow(v){this.nav=v}
@@ -64,3 +65,22 @@ blocks.forEach((block,i)=>{
  assert.deepEqual(block.permutation.states,i?{'ldsy:dir':2}:{})
 })
 console.log('immediate indexed update OK')
+
+const fresh={routes,slots:[['',[]],['临东站',[['k0',0,true]]],['临东站',[['k0',0,true]],'intercity']],legacy:1,points:[[-1,32,'临东站'],[21,32,'青年大街']]}
+const api=Function('world','system','bus','CustomForm','ObservableString','ObservableBoolean','ObservableNumber',source+'\nreturn {edit,nearest,blockId}')(world,{runInterval(){}},fresh,Form,Value,Value,Value)
+const place={...b,x:0,z:31}
+assert.equal(api.nearest({...place,x:80}),'')
+assert.equal(api.nearest({...place,dimension:{id:'nether'}}),'')
+assert.equal(api.blockId(1,2),'ldsy:bus0_2')
+assert.equal(api.blockId(2,2),'ldsy:bus2_2')
+await api.edit({hasTag:()=>true,dimension:b.dimension},place)
+assert.equal(form.input.v,'临东站')
+assert.equal(form.nav[1].label,'清空')
+for(let i=0;i<3;i++)form.buttons[i]()
+form.city.setData(true)
+assert.equal(form.city.v,false)
+form.nav[1].onClick()
+form.city.setData(true)
+for(let i=0;i<3;i++)form.buttons[i]()
+assert.match(form.info.v,/最多两条/)
+console.log('nearest, shared layers and intercity limits OK')

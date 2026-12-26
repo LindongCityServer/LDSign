@@ -70,32 +70,39 @@ def price(raw):
 def number(line):
     label=line.removesuffix("路")
     scale=1 if label.isdigit() and len(label)<=4 else 2
-    im=canvas(64*scale,48)
+    # Each module maps to integer pixels on the 384 x 400 card.
+    im=canvas(67*scale,38*scale)
     d=ImageDraw.Draw(im)
-    d.line([(5*scale,47),(5*scale,6),(64*scale-1,6)],EDGE,scale)
-    d.rectangle((8*scale,9,63*scale-1,47),BLUE)
-    put(im,label,10*scale,11,51*scale,35,WHITE)
+    d.rectangle((5*scale,5*scale,im.width-1,6*scale-1),EDGE)
+    d.rectangle((5*scale,5*scale,6*scale-1,im.height-1),EDGE)
+    d.rectangle((9*scale,7*scale,66*scale-1,im.height-1),BLUE)
+    put(im,label,11*scale,9*scale,53*scale,27*scale,WHITE)
     return im
 
 def destination(nxt):
-    im=canvas(256,76)
-    ImageDraw.Draw(im).line([(0,9),(245,9),(245,75)],EDGE,2)
+    im=canvas(250,76)
+    d=ImageDraw.Draw(im)
+    d.rectangle((0,10,239,11),EDGE)
+    d.rectangle((238,10,239,75),EDGE)
     if nxt:
         put(im,'下',4,15,19,18,RED)
         put(im,'站',4,34,19,18,RED)
-        spread(im,nxt,33,16,203,35,RED)
+        spread(im,nxt,33,16,199,35,RED)
     else:spread(im,'终点',76,16,98,35,RED)
     return im
 
-def service(a,b,times,hours,fare):
+def fare_width(routes):
+    longest=max((len(price(row[4])) for row in routes.values() if len(row)>4),default=0)
+    return min(114,16*longest) or 114
+
+def service(a,b,times,hours,fare,width=114):
     im=canvas(384,68)
     d=ImageDraw.Draw(im)
-    for x in (11,373):d.line((x,0,x,67),EDGE,2)
+    for x in (10,372):d.rectangle((x,0,x+1,67),EDGE)
     label=price(fare)
     rows=[label] if len(label)<=8 else [label[:(len(label)+1)//2],label[(len(label)+1)//2:]]
     for i,row in enumerate(rows):
-        w=min(114,16*len(row))
-        put(im,row,76-w//2,3+i*11,w,17 if len(rows)==1 else 10,NAVY)
+        spread(im,row,75-width//2,(5 if len(rows)==1 else 3+i*11),width,14 if len(rows)==1 else 10,NAVY)
     size=min(17,209//max(1,len(a)+len(b)))
     left=round(209*len(a)/(len(a)+len(b)))
     y=12-size//2
@@ -123,20 +130,21 @@ def station_box(i,total):
     rows=(total+1)//2
     col,row=divmod(i,rows)
     # Equal 9px gutters on both sides, common baselines for both columns.
-    height=max(1,min(13,229//rows-2))
-    gap=(231-height*rows)/(rows+1)
+    height=max(1,min(14,235//rows-2))
+    gap=(237-height*rows)/(rows+1)
     y=8+round(gap+row*(height+gap))
-    x=33+col*172
-    return x,y,x+147,y+height
+    x=34+col*176
+    return x,y,x+150,y+height
 
 def stops(seq):
-    im=canvas(384,256)
+    im=canvas(394,262)
     d=ImageDraw.Draw(im)
-    d.line([(11,0),(11,245),(373,245),(373,0)],EDGE,2)
-    for x in (19,361):
-        d.rectangle((x,8,x+4,238),RED)
-        for y in range(29,222,10):d.ellipse((x+1,y,x+3,y+2),WHITE)
-    for x in (189,194):d.rectangle((x,8,x+1,238),RED)
+    for x in (10,382):d.rectangle((x,0,x+1,251),EDGE)
+    d.rectangle((10,250,383,251),EDGE)
+    for x in (20,369):
+        d.rectangle((x,8,x+4,244),RED)
+        for y in range(29,222,10):d.ellipse((x+1,y,x+3,y+2),PAPER)
+    for x in (193,199):d.rectangle((x,8,x+1,244),RED)
     for i,s in enumerate(seq):
         x,y,r,b=station_box(i,len(seq))
         spread(im,s,x,y,r-x,b-y,NAVY)
@@ -153,18 +161,89 @@ def marked(base,i,total):
 def slogan(pair):
     im=canvas(384,400)
     d=ImageDraw.Draw(im)
-    d.rectangle((11,9,374,389),outline=EDGE,width=2)
+    d.rectangle((10,10,373,389),outline=EDGE,width=2)
     for x in (20,189,194,363):d.rectangle((x,19,x+2,379),RED)
+    for x in (20,363):
+        for y in range(37,369,10):d.rectangle((x+1,y,x+1,y+1),WHITE)
     for col,phrase in enumerate(pair):
         step=min(55,345//len(phrase))
         for row,c in enumerate(phrase):
             put(im,c,255-col*172,(400-step*len(phrase))//2+row*step,46,step-6,NAVY)
     return [im.crop(box).resize(size,0) for box,size in zip(
         [(0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400)],
-        [(64,48),(256,76),(384,68),(384,256)])]
+        [(67,38),(250,76),(384,68),(384,256)])]
+
+def coach_panel(card):
+    im=canvas(256,768)
+    d=ImageDraw.Draw(im)
+    d.rectangle((8,8,247,759),outline=EDGE,width=2)
+    if not card:
+        for x in (17,235):
+            d.rectangle((x,36,x+3,731),RED)
+            for y in range(52,720,16):d.rectangle((x+1,y,x+2,y+1),WHITE)
+        for x,s in [(158,'促进公交事业发展 改善市民乘车环境'),(70,'讲文明 懂礼貌 爱护公交站务设施')]:
+            top=(768-(len(s)-1)*40-32)//2
+            for j,ch in enumerate(s):
+                if ch!=' ':put(im,ch,x,top+j*40,30,32,BLUE)
+    else:
+        line,seq,i,_,times,*more=card
+        hours,fare=(more+['',''])[:2]
+        a,b=seq[0],seq[-1]
+        spread(im,a,16,47,98,25,BLUE)
+        spread(im,b,142,47,98,25,BLUE)
+        d.polygon([(117,58),(131,58),(131,54),(140,60),(131,66),(131,62),(117,62)],RED)
+        d.rectangle((12,94,243,166),GREEN)
+        put(im,'首末车时间：',17,119,79,21,WHITE)
+        for j,stop in enumerate((a,b)):
+            y=104+30*j
+            if not any(times) and hours:
+                put(im,'全线 '+hours,103,119,134,20,WHITE)
+                break
+            spread(im,stop,101,y,54,18,WHITE)
+            t=times[j] if j<len(times) else ''
+            put(im,(t or '—').replace('-','—'),161,y,76,17,WHITE)
+        if fare:spread(im,price(fare),26,175,204,14,NAVY)
+        for x in (17,235):
+            d.rectangle((x,208,x+3,728),RED)
+            for y in range(222,720,16):d.rectangle((x+1,y,x+2,y+1),PAPER)
+        step=520/len(seq)
+        h=max(1,min(30,int(step)-2))
+        for k,stop in enumerate(seq):
+            spread(im,stop,32,round(208+(k+.5)*step-h/2),192,h,RED if k==i else BLUE)
+    return [im.crop((0,y,256,y+256)) for y in (0,256,512)]
+
+def coach_head(name,card):
+    im=canvas(256,256,0)
+    d=ImageDraw.Draw(im)
+    d.ellipse((0,0,255,143),GREEN)
+    d.rectangle((0,72,255,255),GREEN)
+    for i,ch in enumerate('城际巴士站'):
+        x=36+i*46
+        a=glyph(ch,24,25).rotate(36-i*18,expand=True)
+        y=12+9*(i-2)**2
+        im.paste(WHITE,(x-a.width//2,y,x-a.width//2+a.width,y+a.height),a)
+    put(im,'BUS',108,43,40,14,WHITE)
+    d.rounded_rectangle((103,59,153,76),4,WHITE)
+    for x in range(107,148,11):d.rectangle((x,62,x+7,68),GREEN)
+    for x in (111,143):d.ellipse((x,73,x+6,79),EDGE)
+    d.rectangle((96,86,160,87),WHITE)
+    d.rectangle((10,95,245,161),WHITE,BLUE,2)
+    spread(im,name,16,102,224,32,BLUE)
+    roman=' '.join(romanization().get(ch,ch) for ch in name)
+    w=min(222,len(roman)*7)
+    put(im,roman,128-w//2,140,w,14,BLUE)
+    if card:
+        line,seq=card[:2]
+        w=min(206,len(line)*14)
+        put(im,line.removesuffix('路'),128-w//2,173,w,21,WHITE)
+        spread(im,seq[0],10,207,100,30,WHITE)
+        spread(im,seq[-1],146,207,100,30,WHITE)
+        put(im,'→',115,215,26,13,WHITE)
+    return im
 
 class Renderer:
-    def __init__(self,store):
+    def __init__(self,store,width=114):
+        self.fare_width=width
         self.store=store
         self.keys={}
         self.base=lru_cache(64)(stops)
@@ -174,8 +253,17 @@ class Renderer:
         if key not in self.keys:self.keys[key]=self.store(fn(*args))
         return self.keys[key]
 
-    def panels(self,name,cards):
-        pairs=random.Random(name).sample(MESSAGES,6)
+    def panels(self,name,cards,city=False):
+        if city:
+            pair=(cards+[None,None])[:2]
+            keys=[]
+            for card in pair:
+                key=('coach',repr(card))
+                if key not in self.keys:self.keys[key]=[self.store(im) for im in coach_panel(card)]
+                keys.extend(self.keys[key])
+            for card in pair:keys.append(self.store(coach_head(name,card or pair[0])))
+            return keys
+        pairs=random.Random(118).sample(MESSAGES,6)
         result=[]
         for j in range(6):
             if j>=len(cards) or not cards[j]:
@@ -187,12 +275,17 @@ class Renderer:
             hours,fare=(details+['',''])[:2]
             result.extend([self.part(number,line),
                 self.part(destination,seq[i+1] if i+1<len(seq) else ''),
-                self.part(service,seq[0],seq[-1],tuple(times),hours,fare),
+                self.part(service,seq[0],seq[-1],tuple(times),hours,fare,self.fare_width),
                 self.part(self.listing,tuple(seq),i)])
         active=[c for c in cards if c]
-        for flag in sorted({c[3] for c in active} or {False}):
-            group=tuple(c[0].removesuffix('路') for c in active if c[3]==flag)
-            result.append(self.part(header,name,group))
+        groups=[[],[]]
+        for c in active:
+            group=groups[int(c[2] in (0,len(c[1])-1))]
+            line=c[0].removesuffix('路')
+            if line not in group:group.append(line)
+        for idx,group in enumerate(groups):
+            if group or (not idx and not active):
+                result.append(self.part(header,name,tuple(group),bool(idx)))
         return result
 
     def listing(self,seq,i):
@@ -213,7 +306,7 @@ def romanization():
     py.update(dict(zip('〇㘵坂桦渚瀚玺','LING BU BAN HUA ZHU HAN XI'.split())))
     return py
 
-def header(name,group):
+def header(name,group,terminal=False):
     X=Y=0
     py=romanization()
     im=Image.new('P',(660,660))
@@ -247,7 +340,21 @@ def header(name,group):
         w=min(270,len(roman)*8)
         text(roman,(330-w)//2,133,w,14,7)
     box(14,163,302,156,10,14,2)
-    for j in range(6):
+    if terminal:
+        for j in range(1,6):
+            box(14,163+j*26,302,1,14)
+            box(14+j*50,163,1,156,14)
+        cols=1 if len(group)<=3 else 2
+        rows=math.ceil(len(group)/cols)
+        w=174 if cols==1 else 264
+        left=(330-w)//2
+        box(left,176,w,102,15)
+        for j,line in enumerate(group):
+            col,row=divmod(j,rows)
+            text(line,left+6+col*(w//cols),179+row*(96//rows),w//cols-12,96//rows-3,6)
+        box(left,280,w,26,15)
+        horizontal('始发站',left+10,284,w-20,18,6)
+    for j in range(0 if terminal else 6):
         line=group[j] if j<len(group) else ""
         col,row=divmod(j,3)
         x=19+col*163
