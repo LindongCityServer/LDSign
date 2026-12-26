@@ -2,6 +2,12 @@
 
 [公交站牌使用与离线编译说明](BUS.md) · 五格站牌，普通站牌最多六条分方向线路，城际站牌最多两条。
 
+## v1.20.1 基础包
+
+[下载基础附加包与离线补丁](https://github.com/LindongCityServer/LDSign/releases/tag/v1.20.1)。基础包不包含服务器线路或放置记录。已有 LDSignOffline 的服务器请先阅读 [升级说明](BUS.md)，保留本地道路、字库和公交索引。实例版本由本地索引决定。
+
+本版压缩实体字形贴图并共用重复图像，按已注册的公交面板分配状态。短线路站序顶端对齐，城际站标题沿弧线排列，区间和支线数字沿用普线粗体。
+
 ## 区间路号与短站名
 
 线路卡和牌头将「155路区间」显示为「155区间」，保留「支线」「专线」等后缀。路号保持原有字高，按框宽调整字宽。短站名尽量保持方正，普通站序图两侧红线各保留 15 个白点。[显示规则与验收方法](BUS.md#路号与站名排版)
@@ -44,7 +50,7 @@
 
 ## 构建与重启
 
-日常 python pack.py 只用标准库。python test.py 另需 Pillow 和 Node.js 26。部署增量编译前安装 Pillow 13、playwright 和本机 Edge，设置 LDSIGN_CN 指向 HarmonyOS Sans SC Bold 的 TTF 文件。python -X utf8 rebuild.py 是维护命令，会重制基础库前 160 项的拼音、重绘所有牌面和字库并生成模型。常规重启不要运行它。旧 atlas.py 和 prepare.py 属于早期实验，不用于当前版本。
+日常 python pack.py 需要 Pillow 13。python test.py 另需 Node.js 26。部署增量编译前安装 Pillow 13、playwright 和本机 Edge，设置 LDSIGN_CN 指向 HarmonyOS Sans SC Bold 的 TTF 文件。python -X utf8 rebuild.py 是维护命令，会重制基础库前 160 项的拼音、重绘所有牌面和字库并生成模型。常规重启不要运行它。旧 atlas.py 和 prepare.py 属于早期实验，不用于当前版本。
 
 生产服使用 [CMD 串行启动流程](DEPLOYMENT.md#启动器如何串联)。以下说明仅适用于测试服。
 

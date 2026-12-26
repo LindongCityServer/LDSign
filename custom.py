@@ -1,6 +1,46 @@
 import json
 
 
+def compact_pages(files, pages):
+    """Keep all texture aliases, but ship each exact image only once."""
+    from io import BytesIO
+    from PIL import Image
+    seen={}
+    for alias,path in pages.items():
+        key='RP/'+path+'.png'
+        raw=files[key]
+        image=Image.open(BytesIO(raw))
+        rgba=image.convert('RGBA')
+        identity=(image.size,rgba.tobytes())
+        if identity in seen:
+            pages[alias]=seen[identity]
+            del files[key]
+            continue
+        seen[identity]=path
+        if image.mode!='P':continue
+        # The Chinese glyph sheets use sparse indices 0 and 255. Remap
+        # both the palette and alpha before reducing the PNG bit depth.
+        used=sorted(i for _,i in image.getcolors())
+        bits=next(b for b in (1,2,4,8) if len(used)<=2**b)
+        if bits>=raw[24]:continue
+        lut=[0]*256
+        for index,old in enumerate(used):lut[old]=index
+        compact=image.point(lut)
+        compact.info.clear()
+        palette=image.getpalette()
+        compact.putpalette(bytes(v for i in used for v in palette[3*i:3*i+3]))
+        alpha=image.info.get('transparency')
+        if isinstance(alpha,int):
+            if alpha in used:compact.info['transparency']=lut[alpha]
+        elif isinstance(alpha,bytes):
+            compact.info['transparency']=bytes(alpha[i] if i<len(alpha) else 255 for i in used)
+        buf=BytesIO()
+        compact.save(buf,'PNG',bits=bits,optimize=True)
+        candidate=buf.getvalue()
+        if len(candidate)<len(raw) and Image.open(BytesIO(candidate)).convert('RGBA').tobytes()==identity[1]:
+            files[key]=candidate
+
+
 def inject(files, textures, root):
     def put(path, data):
         files[path] = json.dumps(data, separators=(',', ':')).encode()
@@ -84,7 +124,7 @@ def inject(files, textures, root):
             k=f'en{color}_{i}'
             pages[k]='textures/entity/'+k
             en.append('Texture.'+k)
-    for path in pages.values():files['RP/'+path+'.png']
+    compact_pages(files,pages)
     models,aliases,controllers,refs=[],{},{},[]
     bones={}
     pre=["v.ns=q.property('ldsy:axis');"]

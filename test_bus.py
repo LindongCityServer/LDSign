@@ -109,14 +109,17 @@ def verify_fares():
     for args,box in [(([], '', '2元'),(18,0,135,25)),(([], '05:30-22:45',''),(17,19,368,59)),((line['times'],'',''),(17,19,368,59))]:
         diff=ImageChops.difference(image([], '', ''),image(*args)).getbbox()
         assert diff and box[0]<=diff[0]<diff[2]<=box[2] and box[1]<=diff[1]<diff[3]<=box[3],diff
+    from bus_render import station_rows
+    assert station_rows(14)==9
+    assert station_box(9,14)[1]==station_box(0,26)[1]
     for size in range(2,81):
-        rows=(size+1)//2
-        for i in range(size//2):
+        rows=station_rows(size)
+        assert station_box(0,size)[1]==3
+        for i in range(size):
             l,t,r,b=station_box(i,size)
-            x,y,u,v=station_box(i+rows,size)
-            assert (t,b)==(y,v) and l-25==193-r==x-201==369-u==9
-            assert 2<=y<v<=239
-            if i:assert station_box(i-1,size)[3]+1<=t
+            assert 2<=t<b<=239 and (l,r)==((34,184) if i<rows else (210,360))
+            if i>=rows:assert station_box(i-rows,size)[1::2]==(t,b)
+            if i%rows:assert station_box(i-1,size)[3]+1<=t
     seq=['甲乙']*17
     base=stops(seq)
     assert base.crop(station_box(8,17)).getcolors()!=[(150*14,1)]
@@ -279,7 +282,7 @@ def verify_pool():
         state=dict(registered=[0,2],active=[0,2],legacy=1,owners=owners,slots=slots,
             points=[],routes={},dual=[False]*4,tiles={'0':['blank']*25,'2':['live']*25})
         packed,panels,heads=bus.layout(slots,state['tiles'],state['active'],[])
-        assert packed[2]==[0,1,1] and panels[2]==[0,1,0]
+        assert packed[2]==[0,2,1] and panels[2]==[0,0,0]
         state.update(owners=packed,panels=panels,heads=heads,repairs=[])
         files={p+'/manifest.json':b'{"header":{},"dependencies":[{}]}' for p in ('BP','RP')}
         files['BP/item_catalog/crafting_item_catalog.json']=bus.encode({'minecraft:crafting_items_catalog':dict(categories=[dict(groups=[dict(items=[],group_identifier=dict(name='test'))])])})
@@ -289,8 +292,8 @@ def verify_pool():
         assert 'BP/blocks/bus1_4.json' not in files
         assert 'BP/blocks/bus2_3.json' not in files
         assert b'lsb1' in files['BP/blocks/bus1_3.json']
-        block=json.loads(files['BP/blocks/bus1_2.json'])['minecraft:block']
-        assert block['description']['states']['ldsy:panel']==[0,1]
+        block=json.loads(files['BP/blocks/bus2_2.json'])['minecraft:block']
+        assert 'ldsy:panel' not in block['description']['states']
         images={str(i):[str(i)]*24+['head'] for i in range(4)}
         _,_,heads=bus.layout(slots,images,range(4),[])
         assert heads==[0,1,1,3]
@@ -310,3 +313,62 @@ def verify_columns():
                 gaps=[b-a for a,b in zip(ys,ys[1:])]
                 assert max(gaps)-min(gaps)<=1
 if __name__=='__main__':verify_columns()
+
+def verify_compaction():
+    import io
+    from custom import compact_pages
+
+    # Sparse 0/255 palette, translucent leading entry and an exact duplicate.
+    pic=Image.new('P',(32,32))
+    pic.putpalette(bytes(range(256))*3)
+    pic.putpixel((1,2),255)
+    raw=io.BytesIO()
+    pic.save(raw,'PNG',bits=8,transparency=bytes([7]+[255]*255))
+    files={'RP/'+k+'.png':raw.getvalue() for k in ('a','b')}
+    pages={'one':'a','two':'b'}
+    compact_pages(files,pages)
+    assert pages=={'one':'a','two':'a'} and list(files)==['RP/a.png']
+    out=files['RP/a.png']
+    assert out[24]==1
+    assert Image.open(io.BytesIO(out)).convert('RGBA').tobytes()==Image.open(io.BytesIO(raw.getvalue())).convert('RGBA').tobytes()
+
+    slots=[['',[]]]+[[str(j),[['r',j,False]]] for j in range(10)]
+    images={str(j):[str(j)]*25 for j in range(11)}
+    def pool(active,prior=None):
+        owners,panels,heads=bus.layout(slots,images,active,[],active,prior)
+        return dict(owners=owners,panels=panels,heads=heads,compact=True)
+    first=pool(range(9))
+    # Slots 2..8 keep their positions, slot 9 fills the vacated zero.
+    sparse=pool([0,2,5,8],first)
+    assert [sparse['panels'][j][2] for j in (2,5,8)]==[1,4,7]
+    singleton=pool([0,8],first)
+    assert singleton['panels'][8][2]==7
+    filled=pool([0,*range(2,10)],first)
+    assert filled['panels'][9][2]==0
+    revived=pool(range(10),filled)
+    assert revived['owners'][1][2]!=revived['owners'][2][2]
+    assert pool(range(10),revived)==revived
+    print('sparse palettes, aliases and panel reuse OK')
+
+if __name__=='__main__':verify_compaction()
+
+
+def verify_coach_title():
+    from bus_render import coach_title,coach_head,COACH_ASPECT,COACH_RISE,number,card_text
+    from bus_pack import geometry
+    skin=geometry(4,coach=True)['bones'][0]['cubes'][7]
+    assert abs(skin['size'][1]/skin['size'][0]-COACH_ASPECT)<.0001
+    chars=list(coach_title())
+    assert ''.join(ch for ch,*_ in chars)=='城际巴士站'
+    im=coach_head('机场高速口',None)
+    for (_,x,y,a),(_,u,v,b) in zip(chars,reversed(chars)):
+        assert abs(x+u-255)<.001 and y==v and a==-b
+        assert 0<y<COACH_RISE and 5 in im.crop((int(x)-10,int(y)-9,int(x)+10,int(y)+9)).tobytes()
+    from unittest.mock import patch
+    for route in ('323路区间','178路支线'):
+        with patch('bus_render.card_text',wraps=card_text) as draw:
+            tile=number(route)
+            assert ''.join(c.args[1] for c in draw.call_args_list if c.kwargs.get('numeric'))==route[:3]
+            assert len(tile.getcolors())==6
+
+if __name__=='__main__':verify_coach_title()

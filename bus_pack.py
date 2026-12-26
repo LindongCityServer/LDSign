@@ -26,7 +26,8 @@ def geometry(layer,dual=False,coach=False):
             box(x,64,-.62,w,16,1.24,10,6 if coach else 24+j,7 if coach else 24+j)
             faces=cubes[-1]['uv']
             cubes[-1]['uv']={k:faces[k] for k in ('north','south')}
-            rise=16*92.5/330
+            from bus_render import COACH_RISE
+            rise=16*(COACH_RISE/256 if coach else 92.5/330)
             shoulder=80-rise
             box(x+.04,64,-.62,w-.08,shoulder-64+.02,1.24,10)
             core=cubes[-1]['uv']
@@ -165,9 +166,10 @@ def inject_bus(files,textures):
     for id,variants in emitted.items():
         block=variants[min(variants)]
         if max(variants):
-            block['description']['states']['ldsy:panel']=list(range(max(variants)+1))
+            # Keep existing nonzero addresses when only one placed variant survives.
+            block['description']['states']['ldsy:panel']=sorted(variants) if len(variants)>1 else [0,max(variants)]
             for pos,variant in sorted(variants.items()):
-                if pos:
+                if pos!=min(variants):
                     materials=variant['components']['minecraft:material_instances']
                     block['permutations'].append(dict(condition=f"q.block_state('ldsy:panel') == {pos}",
                         components={'minecraft:material_instances':materials}))

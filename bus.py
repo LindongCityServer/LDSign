@@ -68,27 +68,57 @@ def layer_owners(slots,legacy,start):
         owners.append(ids)
     return owners
 
-def layout(slots,tiles,active,previous):
-    # Allocate from the append-only list, never from the current live subset.
-    owners=layer_owners(slots,1,1)
-    panels=[]
-    groups={}
-    leaders={}
+def layout(slots,tiles,active,previous,registered=None,prior=None):
+    # Pack only registered layer pairs. A live pair keeps its existing address
+    # across incremental builds, even when the original donor disappears.
+    live=set(active)
+    used=sorted(live if registered is None else registered)
+    retained=set(prior.get('registered',())) if prior and not prior.get('compact') else set(used)
+    raw=layer_owners(slots,1,1)
+    owners=[[-j]*3 for j in range(len(slots))]
+    panels=[[0]*3 for _ in slots]
+    for i in range(3):
+        for city in (False,True):
+            groups={}
+            for j in used:
+                if (slots[j][2:]==['intercity'])!=city:continue
+                owner=raw[j][i]
+                if owner:groups.setdefault(owner,[]).append(j)
+                else:owners[j][i]=0
+            pools={}
+            pending=[]
+            for pair,members in groups.items():
+                addr=None
+                if prior and 'panels' in prior:
+                    for j in members:
+                        if j in retained and j<len(prior['owners']) and prior['owners'][j][i]>0:
+                            addr=prior['owners'][j][i],prior['panels'][j][i]
+                            break
+                if addr:
+                    leader,pos=addr
+                    pools.setdefault(leader,{})[pos]=members
+                else:pending.append((pair,members))
+            free=[(leader,k) for leader,pool in pools.items() for k in range(8) if k not in pool]
+            free.reverse()
+            for pair,members in pending:
+                if not free:
+                    # A former leader may reappear after its old pool was
+                    # filled by other pairs. Use an unclaimed layer ID.
+                    leader=pair if pair not in pools else next(k for k in groups if k not in pools)
+                    pools[leader]={}
+                    free=[(leader,k) for k in reversed(range(8))]
+                leader,pos=free.pop()
+                pools[leader][pos]=members
+            for leader,pool in pools.items():
+                for pos,members in pool.items():
+                    for j in members:
+                        owners[j][i]=leader
+                        panels[j][i]=pos
     heads=[]
     shared={}
     assigned={}
-    live=set(active)
     for j,row in enumerate(slots):
         city=row[2:]==['intercity']
-        positions=[]
-        for i,owner in enumerate(owners[j]):
-            group=groups.setdefault((city,i),{})
-            if owner and owner not in group:
-                if len(group)%8==0:leaders[city,i]=owner
-                group[owner]=(leaders[city,i],len(group)%8)
-            owners[j][i],pos=group.get(owner,(0,0))
-            positions.append(pos)
-        panels.append(positions)
         # Keep the first ID when its original donor disappears. Split a
         # previously shared head if a route refresh changes its appearance.
         old=previous[j] if j<len(previous) else None
@@ -222,10 +252,10 @@ def compile_bus(server,log,world=None):
         keep.update(keys)
     renderer.close()
     registered=sorted(set(active)|{slot for slot,row in replaced})
-    owners,panels,heads=layout(slots,tiles,active,state.get('heads',[]))
+    owners,panels,heads=layout(slots,tiles,active,state.get('heads',[]),registered,state)
     repairs=sorted([*base,j,old] for base,(j,old) in locations.items() if j in live and heads[j]!=old)
-    revision=state['revision']+int(heads!=state.get('heads') or repairs!=state.get('repairs') or points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
-    write(CACHE/'index.json',encode(dict(pool_start=1,owners=owners,panels=panels,heads=heads,repairs=repairs,legacy=1,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
+    revision=state['revision']+int(not state.get('compact') or owners!=state.get('owners') or panels!=state.get('panels') or heads!=state.get('heads') or repairs!=state.get('repairs') or points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
+    write(CACHE/'index.json',encode(dict(compact=True,pool_start=1,owners=owners,panels=panels,heads=heads,repairs=repairs,legacy=1,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
     for path in CACHE.glob('*.png'):
         if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
             path.unlink()

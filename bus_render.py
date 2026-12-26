@@ -155,7 +155,23 @@ def card_text(im,s,x,y,w,h,c,aa=False,numeric=False):
     lut=bytes(ids[round((i/255)**.95*3)] for i in range(256))
     im.paste(Image.frombytes('P',(w,h),a.tobytes().translate(lut)),(x,y))
 
+def mixed_route(im,label,x,y,w,h,color,aa=False):
+    # Preserve full height and reserve room for the narrower bold digits.
+    m=re.fullmatch(r'([0-9]+)(.+)',label)
+    if not m or label.isdigit():return False
+    prefix,suffix=m.groups()
+    pitch=w/(len(prefix)+1.28*len(suffix))
+    for j,ch in enumerate(prefix):
+        left=round(j*pitch)
+        width=round((j+1)*pitch)-left
+        pad=min(2 if ch=='1' else 1,max(0,(width-2)//2))
+        card_text(im,ch,x+left+pad,y,width-2*pad,h,color,aa=aa,numeric=True)
+    offset=round(len(prefix)*pitch)
+    card_text(im,suffix,x+offset,y,w-offset,h,color,aa=aa)
+    return True
+
 def digits(im,s,x,y,w,h,route=False):
+    if route and mixed_route(im,s,x,y,w,h,WHITE,True):return
     if s=='—':
         ImageDraw.Draw(im).rectangle((x+w//2-10,y+h//2,x+w//2+10,y+h//2+1),WHITE)
         return
@@ -291,15 +307,17 @@ def time_range(first,last):
     if first==last=='—':return '—'
     return '—'.join(re.sub(r'^0(?=\d:)', '', t) if t!='—' else '--:--' for t in (first,last))
 
+def station_rows(total):
+    # Nine fixed baselines on short routes. Denser routes still fit two columns.
+    return max(9,(total+1)//2)
+
 def station_box(i,total):
-    rows=(total+1)//2
+    rows=station_rows(total)
     col,row=divmod(i,rows)
-    # Equal 9px gutters on both sides, common baselines for both columns.
     height=max(1,min(14,235//rows-1))
-    gap=(237-height*rows)/(rows+1)
-    y=9+row*13 if rows==18 else 8+round(gap+row*(height+gap))
+    y=3+round(row*(234-height)/(rows-1))
     x=34+col*176
-    return x,y-6,x+150,y+height-6
+    return x,y,x+150,y+height
 
 DOT_ROWS=tuple(y for y in range(39,219,10) if y not in (119,129,139))
 
@@ -391,16 +409,32 @@ def coach_panel(card):
             spread(im,stop,32,round(194+(k+.5)*step-h/2),192,h,RED if k==i else BLUE,card=True)
     return [im.crop((0,y,256,y+256)) for y in (0,256,512)]
 
+COACH_RISE=72
+COACH_ASPECT=16/11.4833
+
+def coach_title():
+    # Follow the ellipse inward along its normal in model space. The 256px
+    # square is displayed on a narrower 11.4833 x 16 face.
+    aspect=COACH_ASPECT
+    rx,ry=128/aspect,COACH_RISE
+    for i,ch in enumerate('城际巴士站'):
+        theta=math.radians((i-2)*28)
+        dx,dy=rx*math.cos(theta),ry*math.sin(theta)
+        length=math.hypot(dx,dy)
+        x=127.5+aspect*(rx*math.sin(theta)-24*dy/length)
+        y=ry-ry*math.cos(theta)+24*dx/length
+        yield ch,x,y,-math.degrees(math.atan2(dy,dx))
+
 def coach_head(name,card):
     im=canvas(256,256,0)
     d=ImageDraw.Draw(im)
-    d.ellipse((0,0,255,143),GREEN)
-    d.rectangle((0,72,255,255),GREEN)
-    for i,ch in enumerate('城际巴士站'):
-        x=36+i*46
-        a=glyph(ch,24,25).rotate(36-i*18,expand=True)
-        y=12+9*(i-2)**2
-        im.paste(WHITE,(x-a.width//2,y,x-a.width//2+a.width,y+a.height),a)
+    d.ellipse((0,0,255,2*COACH_RISE-1),GREEN)
+    d.rectangle((0,COACH_RISE,255,255),GREEN)
+    for ch,x,y,angle in coach_title():
+        a=glyph(ch,80,88).rotate(angle,expand=True)
+        a=a.convert('L').resize((round(a.width*COACH_ASPECT/4),round(a.height/4)),Image.Resampling.LANCZOS)
+        a=a.point(lambda v:255 if v>=112 else 0,'1')
+        im.paste(WHITE,(round(x-a.width/2),round(y-a.height/2)),a)
     put(im,'BUS',108,43,40,14,WHITE)
     d.rounded_rectangle((103,59,153,76),4,WHITE)
     for x in range(107,148,11):d.rectangle((x,62,x+7,68),GREEN)
@@ -414,7 +448,9 @@ def coach_head(name,card):
     if card:
         line,seq=card[:2]
         w=min(206,len(line)*14)
-        put(im,route_label(line),128-w//2,173,w,21,WHITE)
+        label=route_label(line)
+        if not mixed_route(im,label,128-w//2,173,w,21,WHITE):
+            put(im,label,128-w//2,173,w,21,WHITE)
         spread(im,seq[0],10,207,100,30,WHITE)
         spread(im,seq[-1],146,207,100,30,WHITE)
         put(im,'→',115,215,26,13,WHITE)
@@ -505,6 +541,9 @@ def header(name,group,terminal=False):
         a=mask(s).resize((max(1,2*w),max(1,2*h)),Image.Resampling.NEAREST)
         if angle:a=a.rotate(angle,expand=True)
         im.paste(c,(2*(X+x),2*(Y+y),2*(X+x)+a.width,2*(Y+y)+a.height),a)
+    def route_text(s,x,y,w,h,c):
+        if not mixed_route(im,s,2*x,2*y,2*w,2*h,c):
+            text(s,x,y,w,h,c)
     def horizontal(s,x,y,w,h,c,scale=1):
         pitch=w/len(s)
         width=min(round((h+1)*scale),max(1,int(pitch*.92)))
@@ -544,7 +583,7 @@ def header(name,group,terminal=False):
         box(left,176,w,102,15)
         for j,line in enumerate(group):
             col,row=divmod(j,rows)
-            text(line,left+6+col*(w//cols),179+row*(96//rows),w//cols-12,96//rows-3,6)
+            route_text(line,left+6+col*(w//cols),179+row*(96//rows),w//cols-12,96//rows-3,6)
         box(left,280,w,26,15)
         horizontal('始发站',left+10,284,w-20,18,6,1.35)
     for j in range(0 if terminal else 6):
@@ -554,7 +593,7 @@ def header(name,group,terminal=False):
         y=166+row*51
         bg,fg=[(7,6),(12,13),(4,6)][row]
         box(x,y,129,46,bg,9)
-        text(line,x+7,y+4,115,38,fg)
+        route_text(line,x+7,y+4,115,38,fg)
 
     lut=[0,1,2,3,4,4,5,6,2,7,2,1,5,3,7,4]
     out=im.point(lut+[0]*240).resize((256,256),0)
