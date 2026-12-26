@@ -268,4 +268,4 @@ def compile_bus(server,log,world=None,guides=None):
     return revision
 def version():
     from gb_pack import revision as guides
-    return [1,22,13+guides()+len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    return [1,22,14+guides()+len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

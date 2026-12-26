@@ -21,7 +21,7 @@ def components(i, roads):
     }
 
 
-def build():
+def build(output=None):
     src = ROOT / "assets"
     files = {p.relative_to(src).as_posix(): p.read_bytes()
              for p in src.rglob("*") if p.is_file() and not p.name.startswith("page")}
@@ -63,7 +63,7 @@ def build():
         files[f"BP/blocks/road{start // 8}.json"] = json.dumps(data, indent=1).encode()
     files["BP/scripts/index.js"] = ("export const roads=" + json.dumps(roads, ensure_ascii=False)).encode()
     files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes() + b'\nimport "./bus.js"\nimport "./gb.js"\n'
-    out = ROOT / "dist"
+    out = output or ROOT / "dist"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         path = Path(tmp) / "LDSign-Glyphs.mcaddon"

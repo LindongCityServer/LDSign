@@ -13,6 +13,9 @@ TOUR=data('tour.json')
 def example(i):
     return [i,[x[1] for x in MENU[i][3]],2 if i in ('旅1','旅2','T') else 3 if i=='5' else int(i.isdigit() and int(i)>=29),0,1]
 def validate(row):
+    if len(row)==8:
+        from gb_studio import verify
+        return verify(row)
     i,vals,c,d,r=row[:5]
     if not (isinstance(vals,list) and (len(vals)==len(MENU[i][3]) or i=='5' and len(vals)==2 and vals[1] in ('S','X','Y') or i in ('1','LD') and len(vals)==len(MENU[i][3])+7) and all(type(s)==str and len(s)<=32 and not any(ord(x)<32 for x in s) for s in vals)
             and all(type(x)==int for x in (c,d,r)) and d in range(4) and r in (1,2,3,8,16)

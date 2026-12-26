@@ -66,6 +66,18 @@ for(const [from,to] of [['AJ','AJ2'],['AJ2','AJ']]){
  form.buttons['应用到路牌']()
  assert.deepEqual(saved,[to,...source.slice(1)])
 }
+edit(player,b,seed('AJ',0))
+const entry=k=>form.fields.find(([label])=>label===k)[1]
+entry('路名').setData('重庆路')
+assert.equal(entry('英文').getData(),'CHONGQING RD.')
+entry('英文').setData('Manual')
+entry('路名').setData('长安街')
+assert.equal(entry('英文').getData(),'Manual')
+form.buttons['按中文重新生成拼音']()
+assert.equal(entry('英文').getData(),'CHANGAN ST.')
+form.buttons['复制已安装牌面']()
+form.buttons['粘贴并应用（含安装设置）']()
+assert.deepEqual(saved,seed('AJ',0))
 let checks=0
 for(const i of Object.keys(menu)){
  const row=seed(i,0)

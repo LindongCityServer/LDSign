@@ -19,10 +19,17 @@ def requests(log):
         if m:
             try:yield validate(json.JSONDecoder().raw_decode(unquote(m[1]))[0])
             except (ValueError,IndexError,TypeError,KeyError):print('[LDSign] invalid GB log entry')
+def grid(row):
+    if len(row)!=8:return GRIDS[MENU[row[0]][2]]
+    size=row[7]['size']
+    if size!='5×2':return GRIDS[size]
+    return ([5,2],[dict(anchor=[x,y],origin16=[-8,0],size16=[16,16],
+                        uv64=[64*x,64*(1-y),64,64]) for y in range(2) for x in range(5)])
+
 def offsets(rows):
     base=1
     for idx,(row,_) in enumerate(rows):
-        end=base+len(GRIDS[MENU[row[0]][2]][1])
+        end=base+len(grid(row)[1])
         yield idx,base,end
         base=end
 
@@ -61,12 +68,14 @@ def reconcile(scan,log):
         if used:live.add(idx);seen.update(used)
     if seen!=scan.slots:raise ValueError('missing guide slot history')
     pending={encode(validate(r)):r for r in scan.pending()}
-    live.update(j for j,(r,_) in enumerate(rows) if encode(r) in pending)
+    live.update(j for j,(r,_) in enumerate(rows) if len(r)==8 or encode(r) in pending)
     compile_rows(pending.values(),live)
     now=load()
     live.update(range(len(rows),len(now)))
     active=sorted(live)
     if active!=previous:rev+=max(1,len(now)-len(rows))
+    # A fresh world may have no queued signs, so compile_rows created no cache.
+    CACHE.mkdir(parents=True,exist_ok=True)
     write(CACHE/'active.json',encode(dict(active=active,count=len(now),revision=rev)))
     keep=set()
     for idx in active:
@@ -87,6 +96,7 @@ def compile_rows(new,live=None):
     def face_key(row,data):
         if row[0] in ('1','LD') and len(row)==6 and row[5]&(1<<25):return key(b'junction-end-v2\0'+data)
         if row[0]=='AJ' and len(row)!=7:return key(b'aj-gap-v1\0'+data)
+        if len(row)==8:return key(b'studio-v1'+data)
         if len(row)==7:return key(b'custom-v1\0'+data)
         return key(b'junction-ink-v2\0'+data) if row[0] in ('1','LD') else key(data) if row[0]=='5' else key(b'field-ink-v3\0'+data)
     from functools import lru_cache
@@ -114,16 +124,26 @@ def compile_rows(new,live=None):
     import contextlib
     from gb_render import split
     with contextlib.ExitStack() as stack:
-        render=None
+        from gb_fast import compositor
+        render=fast=None
         for row in work:
             sig=encode(row[:3]+row[5:])
             if sig not in faces:
-                if not render:render=stack.enter_context(browser())
-                im,_=render.scene(row)
-                layers=split(im,row[2])
-                names=[key(raw) for raw in layers]
+                if len(row)==8:
+                    from gb_studio import render as studio
+                    composed=studio(row)
+                else:
+                    if not render:render=stack.enter_context(browser())
+                    if fast is None and len(work)>=128:fast=compositor(render)
+                    composed=fast and fast(row)
+                if composed:bounds,layers=composed
+                else:
+                    im,_=render.scene(row)
+                    bounds,layers=planes(im),split(im,row[2])
+                salt=b'reflect' if len(row)==8 and row[7].get('reflect') else b''
+                names=[key(salt+raw) for raw in layers]
                 for k,raw in zip(names,layers):write(CACHE/(k+'.png'),raw)
-                metadata=encode([planes(im),names])
+                metadata=encode([bounds,names])
                 signature=face_key(row,metadata)
                 write(CACHE/(signature+'.json'),metadata)
                 faces[sig]=signature
@@ -249,6 +269,7 @@ def inject(files,textures):
     material=lambda k:dict(texture=k,render_method='alpha_test')
     models=[];shapes={};group=0;vs={}
     active=set(current(rows)[0])
+    cached={}
     starts=[];visible=[]
     def block(name,c,vs=None):
         desc=dict(identifier='ldsy:'+name,menu_category=dict(category='none'))
@@ -271,7 +292,8 @@ def inject(files,textures):
         row,key=rows[idx]
         starts.append(start);visible.append(row)
         i,_,_,d,r=row[:5]
-        (w,h),tiles=GRIDS[MENU[i][2]]
+        (w,h),tiles=grid(row)
+        design=row[7] if len(row)==8 else None
         boards,names=json.loads((CACHE/(key+'.json')).read_bytes())
         for name in names:
             tex='gb'+name
@@ -279,6 +301,12 @@ def inject(files,textures):
                 textures[tex]=dict(textures='textures/blocks/'+tex)
                 files['RP/textures/blocks/'+tex+'.png']=(CACHE/(name+'.png')).read_bytes()
         mats={'*':material('gback'),'pin':material('gbpin'),**{('ink'+str(j) if j else 'face'):material('gb'+name) for j,name in enumerate(names)}}
+        if design:
+            if design.get('back'):
+                mats['rear']=mats.pop('ink1')
+            if design.get('reflect'):
+                from gb_studio import reflective
+                for name in names:reflective(files,'gb'+name)
         z=-.375 if r==16 else 16-(.625 if r==1 else r)-.75
         for offset,tile in enumerate(tiles_for(w,h,tiles)):
             if i.isdigit() and 42<=int(i)<=51 and len(row)>5 and row[5]&(1<<29) and tile['anchor'][1]==2:
@@ -286,19 +314,27 @@ def inject(files,textures):
                 # remaining 32 in the upper half of the second voxel.
                 u,_,a,_=tile['uv64']
                 tile=dict(origin16=[tile['origin16'][0],8],uv64=[u,64,a,32])
-            parts=cubes(tile,w,h,z,boards,len(names))
-            if 1<w*h<=3:
-                # Model coordinates are final. Do not scale a full cube beyond the client bounds.
-                factor=30/(16*max(w,h))
-                for cube in parts[1:]:
-                    for axis,extent,center in [(0,w,0),(1,h,8)]:
-                        a=cube['origin'][axis]-center-8*(extent-1)
-                        cube['origin'][axis]=center+a*factor
-                        cube['size'][axis]*=factor
-            signature=encode([w,h,parts])
-            if signature not in shapes:
-                model=geo('_'+str(len(models)),64*w,64*h,[dict(name='plate',pivot=[0,0,0],cubes=parts)])
-                models.append(model);shapes[signature]=model['description']['identifier']
+            cache_key=(w,h,r,offset,len(names),encode(boards),tuple(tile['uv64']))
+            if not design and cache_key in cached:
+                signature=cached[cache_key]
+            else:
+                parts=cubes(tile,w,h,z,boards,1 if design else len(names))
+                if design:
+                    from gb_studio import detail
+                    detail(parts,design,w,h,tile,z)
+                if 1<w*h<=3:
+                    # Model coordinates are final. Do not scale a full cube beyond the client bounds.
+                    factor=30/(16*max(w,h))
+                    for cube in parts[1:]:
+                        for axis,extent,center in [(0,w,0),(1,h,8)]:
+                            a=cube['origin'][axis]-center-8*(extent-1)
+                            cube['origin'][axis]=center+a*factor
+                            cube['size'][axis]*=factor
+                signature=encode([w,h,parts])
+                if signature not in shapes:
+                    model=geo('_'+str(len(models)),64*w,64*h,[dict(name='plate',pivot=[0,0,0],cubes=parts)])
+                    models.append(model);shapes[signature]=model['description']['identifier']
+                if not design and len(cached)<512:cached[cache_key]=signature
             slot=start+offset
             if slot//16!=group:
                 emit_group(group,vs)
@@ -314,6 +350,7 @@ def inject(files,textures):
     anchor=geo('_pin',16,16,[dict(name='pin',pivot=[0,0,0],cubes=[mount()])])
     put('RP/models/blocks/gb_pin.geo.json',{'format_version':'1.12.0','minecraft:geometry':[anchor]})
     grids={k:[sz, [p['anchor'] for p in tiles_for(*sz,tiles)]] for k,(sz,tiles) in GRIDS.items()}
+    grids['5×2']=[[5,2],[[x,y] for y in range(2) for x in range(5)]]
     files['BP/scripts/gb_data.js']=b'export const menu='+encode(MENU)+b',grids='+encode(grids)+b',starts='+encode(starts)+b',rows='+encode(visible)
     files['BP/scripts/gb.js']=(ROOT/'gb.js').read_bytes()
     import zipfile
@@ -441,6 +478,9 @@ def inject(files,textures):
         path='textures/guide/ink'+k
         files['RP/'+path+'.png']=buf.getvalue()
         paths[k]=path
+    meta.append(json.loads((ROOT/'gb/pinyin.json').read_bytes()))
+    meta.append([j for j,r in enumerate(visible) if len(r)==8])
+    files['BP/PINYIN-LICENSE.txt']=(ROOT/'gb/PINYIN-LICENSE.txt').read_bytes()
     files['BP/scripts/gb_art.js']=b'export const art='+encode(meta)
     preview(files,put,geo,png,arts,layouts,paths,single)
 
@@ -456,7 +496,18 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
     put('BP/entities/gb_preview.json',bp)
     count=sum(k.startswith('RP/textures/guide/letters') for k in files)
     pages={'p'+str(n):'textures/guide/letters'+str(n) for n in range(count)}
-    cn=['Texture.p'+str(n) for n in range(128)]+['Texture.marks']
+    # Two 8x4 pages per original font page. Same texel count, no duplicate full bank.
+    cn=[]
+    for n in range(128):
+        sheet=Image.open(io.BytesIO(files.pop('RP/'+pages.pop('p'+str(n))+'.png')))
+        half=sheet.height//2
+        for j in range(2):
+            alias='font'+str(2*n+j)
+            pages[alias]='textures/guide/'+alias
+            buf=io.BytesIO()
+            sheet.crop((0,j*half,sheet.width,(j+1)*half)).save(buf,'PNG',bits=1,transparency=0)
+            files['RP/'+pages[alias]+'.png']=buf.getvalue()
+            cn.append('Texture.'+alias)
     roads=['Texture.p'+str(n) for n in range(128,count)]
     for j,c in enumerate(PALETTE+['FFFFFF','000000']):
         png('gbcolor'+str(j),c);pages['bg'+str(j)]='textures/blocks/gbcolor'+str(j)
@@ -494,7 +545,7 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
         # and otherwise project the whole texture page onto each character.
         if cell is not None:
             def glyph(t,height=2):
-                uv=dict(uv=[2*(t%8),2*(t//8)],uv_size=[2,height])
+                uv=dict(uv=[2*(t%8),height*(t//8)],uv_size=[2,height])
                 return add(f'{name}_cell{t}',name,[dict(origin=[-8,-8,0],size=[16,16,.001],uv={'north':uv})])
             if cell.isdigit():
                 model=glyph(int(cell))
@@ -504,8 +555,9 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
                 tex=f'Array.rows[math.mod(math.floor({cell}/8),8)]'
                 model=f'Array.cells[math.mod({cell},8)]'
             else:
-                arr=dict(arr or {},geometries={'Array.cells':[glyph(t) for t in range(64)]})
-                model=f'Array.cells[math.mod({cell},64)]'
+                arr=dict(textures={'Array.chars':cn},geometries={'Array.cells':[glyph(t,4) for t in range(32)]})
+                tex=f'Array.chars[math.floor({cell}/32)]'
+                model=f'Array.cells[math.mod({cell},32)]'
         k='controller.render.ldsy_gb_'+name
         refs.append({k:cond})
         ctrl[k]=dict(geometry=model,materials=[{'*':'Material.default'}],textures=[tex],**kwargs)
@@ -553,8 +605,10 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
         for t in range(64):
             arr.append(add(f'letter{j}_{t}',bone,[dict(origin=[-8,-8,0],size=[16,16,.001],
                     uv=dict(north=dict(uv=[32*(t%8),32*(t//8)],uv_size=[32,32])))],256,256))
-        control(bone,f'!v.multi && !v.big && !v.road && v.g{j}>0',f'Array.models[math.mod(v.g{j},64)]',f'Array.tex[v.g{j}>=10752?128:math.floor(v.g{j}/64)]',
-                {'geometries':{'Array.models':arr},'textures':{'Array.tex':cn}},overlay_color=color)
+        legacy=f'!v.multi && !v.big && !v.road && v.g{j}'
+        control(bone,legacy+f'>0 && v.g{j}<8192',None,'Array.chars',cell=f'v.g{j}',overlay_color=color)
+        control('legacyMark'+str(j),legacy+'>=10752',f'Array.models[math.mod(v.g{j},64)]','Texture.marks',
+                {'geometries':{'Array.models':arr}},overlay_color=color)
         if j<8:
             control('road'+str(j),f'v.road && v.g{j}>=8192',f'Array.models[math.mod(v.g{j},64)]',f'Array.road[math.floor(v.g{j}/64)-128]',
                    {'geometries':{'Array.models':arr},'textures':{'Array.road':roads}},overlay_color=color)

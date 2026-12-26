@@ -156,12 +156,12 @@ with ZipFile('dist/LDSign-Glyphs.mcaddon') as z,browser() as render:
         model=ctl['geometry']
         if model.startswith('Array.cells['):
             cells=ctl['arrays']['geometries']['Array.cells']
-            assert len(cells) in (8,64)
-            height=16 if len(cells)==8 else 2
+            assert len(cells) in (8,32)
+            height=16 if len(cells)==8 else 4
             for j,ref in enumerate(cells):
-                assert face(ref)==dict(uv=[2*(j%8),2*(j//8)],uv_size=[2,height])
+                assert face(ref)==dict(uv=[2*(j%8),height*(j//8)],uv_size=[2,height])
             index=model[len('Array.cells['):-1]
-            crop=[f'({index})/8','0','.125','1'] if height==16 else [f'math.mod({index},8)/8',f'math.floor(({index})/8)/8','.125','.125']
+            crop=[f'({index})/8','0','.125','1'] if height==16 else [f'math.mod({index},8)/8',f'math.floor(({index})/8)/4','.125','.25']
         else:
             uv=face(model)
             crop=[str(t/16) for t in uv['uv']+uv['uv_size']]

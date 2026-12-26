@@ -1,0 +1,6 @@
+[
+ ["AJ",["铁工二街","TIEGONG 2 ST.","南"],0,0,16,0,null,{"name":"铁工二街 · 反光","size":"3×1","reflect":true}],
+ ["AJ",["骆家堡路","LUOJIAPU RD.","西"],5,0,16,0,null,{"name":"骆家堡路 · 白底双面","size":"3×2","back":["南站路","NANZHAN RD.","东"],"gap":1}],
+ ["AJ",["重庆路","CHONGQING RD.","北"],1,0,16,0,null,{"name":"重庆路 · 轻度褪色","size":"4×2","route":"G105","finish":"faded","hardware":true,"arrow":3,"x":1,"y":-2}],
+ ["AJ",["森林公园","FOREST PARK","东"],2,0,16,0,null,{"name":"森林公园 · 旧化","size":"5×2","finish":"dirty","hardware":true}]
+]

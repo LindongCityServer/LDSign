@@ -26,7 +26,7 @@ function matchPanel(b,perm,maxDistance){
   if(!raw)continue
   const row=JSON.parse(raw),base=dim.getBlock(e.location)
   if(!base)continue
-  const parts=panelParts(row,!e.getDynamicProperty('ldsy:plate2'),!e.getDynamicProperty('ldsy:plate3'))
+  const parts=panelParts(row,!e.getDynamicProperty('ldsy:plate3')&&!e.getDynamicProperty('ldsy:plate2'),!e.getDynamicProperty('ldsy:plate3'))
   if(parts.some(([x,y,p])=>same(perm,p)&&key(move(base,row[3],x,y))===key(b)))return {base,row,parts}
  }
 }
@@ -37,7 +37,7 @@ import {art} from './gb_art.js'
 const exitMain=i=>Number(i)>=42&&Number(i)<=51
 const separate=1<<29
 const shape=r=>{
- const [size,anchors]=grids[menu[r[0]][2]]
+ const [size,anchors]=grids[r[7]?.size??menu[r[0]][2]]
  return exitMain(r[0])&&(r[5]&separate)?[size,anchors.map(([x,y])=>[x,Math.min(y,1)])]:[size,anchors]
 }
 const move=(b,d,x,y,z=0)=>{
@@ -427,14 +427,14 @@ function spawn(b,row,packed){
  try{
   e.setRotation({x:0,y:facing[row[3]]})
   e.setDynamicProperty(prop,JSON.stringify(row))
-  e.setDynamicProperty('ldsy:plate2',true)
   e.setDynamicProperty('ldsy:plate3',true)
   for(const [k,v] of Object.entries(packed))if(v!==0)e.setProperty('ldsy:'+k,v)
   return [e]
  }catch(err){discard(e,b);throw err}
 }
 const key=b=>b&&[b.x,b.y,b.z].join(',')
-function apply(b,row,old,placing=false,draft=false){
+function apply(b,row,old,placing=false,draft=false,target=b){
+ if(!target)throw Error("目标区域尚未加载。")
  const [i,values,c,d,r]=row,[[w,h],tiles]=shape(row)
  const index=address(row),pending=isPin(b.permutation)?entities(b):[]
  if(JSON.stringify(original(b,pending))!==JSON.stringify(old))throw Error('牌面已更改，请重新打开。')
@@ -451,7 +451,7 @@ function apply(b,row,old,placing=false,draft=false){
  }
  if(old){
   if(panel(b.permutation)){
-   const legacy=pending.some(e=>e.getDynamicProperty(prop)&&!e.getDynamicProperty('ldsy:plate2'))
+   const legacy=pending.some(e=>!e.getDynamicProperty('ldsy:plate3')&&e.getDynamicProperty(prop)&&!e.getDynamicProperty('ldsy:plate2'))
    const previous=pending.some(e=>e.getDynamicProperty(prop)&&!e.getDynamicProperty('ldsy:plate3'))
    for(const [x,y,perm] of panelParts(old,legacy,previous)){
     const q=move(b,old[3],x,y)
@@ -470,15 +470,15 @@ function apply(b,row,old,placing=false,draft=false){
  }
  const compact=w*h<=3
  for(let x=0;x<(compact?1:w);x++)for(let y=0;y<(compact?1:exitMain(i)?2:h);y++){
-  const q=move(b,d,x,y)
+  const q=move(target,d,x,y)
   if(!q||(!q.isAir&&!edits.has(key(q))))throw Error('请留出 '+w+'×'+h+' 格净空，位置 '+x+','+y+' '+(q?.typeId||'未加载')+'。')
  }
- if(index<0)for(const [x,y,p] of panelParts(row))record(move(b,d,x,y),p)
- else tiles.forEach(([x,y],j)=>record(move(b,d,x,y),permutation(index+j)))
+ if(index<0)for(const [x,y,p] of panelParts(row))record(move(target,d,x,y),p)
+ else tiles.forEach(([x,y],j)=>record(move(target,d,x,y),permutation(index+j)))
  // Reuse a current preview only when its mounting and all blocks are unchanged.
  // Bedrock defers property reads until the next tick, so restore from the saved row.
- if(packed&&old&&pending.length===1&&panel(b.permutation)&&old[0]===i&&old[3]===d&&old[4]===r&&
-    pending[0].getDynamicProperty('ldsy:plate3')&&pending[0].getDynamicProperty('ldsy:plate2')&&
+ if(target===b&&packed&&old&&pending.length===1&&panel(b.permutation)&&old[0]===i&&old[3]===d&&old[4]===r&&
+    pending[0].getDynamicProperty('ldsy:plate3')&&
     [...edits.values()].every(([,before,to])=>to&&same(before,to))){
   const e=pending[0],prior=previewData(old,w,h)
   const wasDraft=e.getDynamicProperty('ldsy:draft'),aligned=e.getDynamicProperty('ldsy:aligned')
@@ -498,7 +498,7 @@ function apply(b,row,old,placing=false,draft=false){
  let created
  try{
   for(const [q,,to] of edits.values())q.setPermutation(to||air)
-  if(index<0)created=spawn(b,row,packed)
+  if(index<0)created=spawn(target,row,packed)
  }catch(err){
   for(const e of created||[])discard(e,b)
   for(const [q,perm] of edits.values())q.setPermutation(perm)
@@ -614,8 +614,49 @@ function placed({block:b,player:p}){
 world.afterEvents.playerPlaceBlock.subscribe(placed)
 const packId='cbb6be12-6b37-4448-9522-662cd94aa301'
 const writable={clientWritable:true}
+const clips=new Map()
+function romanize(text){
+ const {chars,phrases}=art[7]
+ const suffix=[['大道','AVE.'],['街道','ST.'],['公路','HWY.'],['大街','ST.'],['街','ST.'],['路','RD.'],['巷','LN.']].find(([k])=>text.endsWith(k)&&text.length>k.length)
+ const raw=suffix?text.slice(0,-suffix[0].length):text
+ let result=''
+ for(let j=0;j<raw.length;){
+  const phrase=Object.keys(phrases).filter(k=>raw.startsWith(k,j)).sort((a,b)=>b.length-a.length)[0]
+  const ch=raw[j],part=phrase?phrases[phrase]:chars[ch]??(/^[a-zA-Z0-9 .-]$/.test(ch)?ch:'')
+  if(!part)throw Error('请手动填写「'+ch+'」的拼音。')
+  result+=part;j+=phrase?phrase.length:1
+ }
+ const name=(result+(suffix?' '+suffix[1]:'')).toUpperCase()
+ if(name.length>32)throw Error('英文超过 32 字，请手动缩写。')
+ return name
+}
 function edit(p,b,old,done=()=>{}){
  const valid=()=>p.isValid&&p.hasTag('ldsign.edit')&&b.isValid&&p.dimension.id===b.dimension.id&&Math.hypot(p.location.x-b.x,p.location.y-b.y,p.location.z-b.z)<10
+ function tools(f,status,close){
+  const execute=(row,x=0,y=0)=>{
+   if(!valid())return
+   try{
+    if(!row)throw Error('请先复制牌面。')
+    if(row[7]&&address(row)<0)throw Error('该离线牌面未编入本包。')
+    const target=x||y?move(b,old[3],x,y):b
+    const fixed=apply(b,row,old,false,false,target)
+    close();message(p,fixed?'已使用固化牌面。':'已更新整牌，下一次开服固化。')
+   }catch(e){status.setData('§c'+e.message)}
+  }
+  f.button('复制已安装牌面',()=>{if(valid()){clips.set(p.id,old);status.setData('已复制，离线时清空剪贴板。')}})
+  f.button('粘贴并应用（含安装设置）',()=>execute(clips.get(p.id)))
+  const moves=[['左移',-1,0],['右移',1,0],['上移',0,1],['下移',0,-1]]
+  f.multiButtonRow(moves.map(([label,x,y])=>({label:label+'一格',onClick:()=>execute(old,x,y)})))
+  if(art[8]?.length){
+   const choice=new ObservableNumber(0,writable)
+   f.dropdown('离线设计',choice,art[8].map((j,value)=>({label:rows[j][7].name,value})))
+   f.button('安装所选离线设计',()=>execute(rows[art[8][choice.getData()]]))
+  }
+ }
+ if(old[7]){
+  const f=new CustomForm(p,old[7].name),status=new ObservableString('双面及特殊材质请用离线设计工具编辑。')
+  f.label(status);tools(f,status,()=>f.close());f.show().finally(done);return
+ }
  const single=menu[old[0]][0]==='单行名称'
  const choices=single?[]:Object.keys(menu).filter(k=>menu[k][0]===menu[old[0]][0])
  const drafts=new Map([[old[0],[...old]]])
@@ -708,6 +749,7 @@ function edit(p,b,old,done=()=>{}){
    }catch(e){status.setData('§c'+e.message)}
   }
   f.label(status)
+  tools(f,status,()=>{closed=true;f.close()})
   f.button('应用到路牌',()=>{
    if(closed||!valid())return
    try{
@@ -781,6 +823,7 @@ function edit(p,b,old,done=()=>{}){
    return ()=>value.getData()
   }
   const roadClass=i==='5'?list('公路类别',['G 国道','S 省道','X 县道','Y 乡道'],'GSXY'.indexOf(prev[1][1]||'G'),visible[0]):null
+  const textFields=[]
   let readUnit
   const inputs=defs.map(([label,initial,opts],j)=>{
    const v=data[1][j]
@@ -815,10 +858,25 @@ function edit(p,b,old,done=()=>{}){
    const toggle=['true','false'].includes(initial)
    const o=toggle?new ObservableBoolean(v==='true',writable):new ObservableString(v,writable)
    refs.push(o)
+   if(!toggle)textFields[j]=o
    if(toggle)f.toggle(label,o,{visible:visible[j]})
    else f.textField(label,o,{visible:visible[j]})
    return ()=>String(o.getData()).trim()
   })
+  const pairs=crossing(i)?[[0,5],[1,6],[2,7],[baseDefs.length,baseDefs.length+1]]:i==='AJ'||i==='AJ2'?[[0,1]]:[]
+  for(const [a,b] of pairs){
+   const src=textFields[a],dst=textFields[b]
+   if(!src||!dst)continue
+   let auto=!dst.getData()||dst.getData()===defs[b][1],writing=false
+   dst.subscribe(()=>{if(!writing)auto=false})
+   function fill(){
+    try{const v=romanize(src.getData().trim());writing=true;dst.setData(v);auto=true}
+    catch(e){status.setData('§c'+e.message)}
+    finally{writing=false}
+   }
+   src.subscribe(()=>{if(auto)fill()})
+   f.button('按中文重新生成拼音',fill,{visible:visible[b]})
+  }
   const direction=list('牌面朝向',cardinals,data[3],config)
   const depths=[16,1,2,3,8]
   const radius=list('安装位置',['独立居中','贴细杆','贴方杆','贴粗杆','贴墙'],depths.indexOf(data[4]),config)
@@ -909,6 +967,37 @@ function edit(p,b,old,done=()=>{}){
    if(closed||!valid())return
    next=read();closed=true;f.close()
   })
+  tools(f,status,()=>{closed=true;f.close()})
+  let endProof
+  // Form-local proof. No world shape, entity, persistence or transmission to observers.
+  if(single){
+   const proof=new ObservableString(''),source=b.typeId
+   let expiry
+   function clearProof(){
+    if(expiry!==undefined)system.clearRun(expiry)
+    expiry=undefined
+    if(!closed)proof.setData('')
+   }
+   f.label(proof)
+   for(const ref of refs)ref.subscribe(clearProof)
+   f.button('校对单行文字',()=>{
+    clearProof()
+    try{
+     if(closed||!valid()||b.typeId!==source)return
+     const row=read(),name=String(row[1][0]||'').trim()
+     if(!name||[...name].length>24||/[§\r\n]/.test(name)){
+      status.setData('请用原预览检查完整牌面。');return
+     }
+     const until=system.currentTick+300
+     expiry=system.runInterval(()=>{
+      try{if(closed||!valid()||b.typeId!==source||system.currentTick>=until)clearProof()}
+      catch{clearProof()}
+     },5)
+     proof.setData('校样 · 朝'+cardinals[row[3]]+'（未应用）\n'+name)
+    }catch{clearProof();status.setData('校样不可用，请用原预览。')}
+   })
+   endProof=clearProof
+  }
   f.button('应用到路牌',()=>{
    if(closed||!valid())return
    try{
@@ -945,6 +1034,7 @@ function edit(p,b,old,done=()=>{}){
   })
   open(tabs[0]);refresh()
   return f.show().catch(err=>console.warn('[LDSign GB form] '+err)).finally(()=>{
+   endProof?.()
    closed=true
    if(next)system.run(()=>{try{Array.isArray(next)?customForm(next):show(next)}catch(err){done();console.warn('[LDSign GB switch] '+err)}})
    else done()
@@ -955,7 +1045,7 @@ function edit(p,b,old,done=()=>{}){
 }
 // Same lifetime as the road editor: one form at a time, release on close/disconnect.
 const editing=new Set()
-world.afterEvents.playerLeave.subscribe(({playerId})=>editing.delete(playerId))
+world.afterEvents.playerLeave.subscribe(({playerId})=>{editing.delete(playerId);clips.delete(playerId)})
 world.beforeEvents.playerInteractWithBlock.subscribe(e=>{
  const b=e.block,p=e.player
  if(!b.typeId.startsWith('ldsy:gb')&&!b.typeId.startsWith('ldsy:panel')){if(e.isFirstEvent!==false)remember(e);return}
