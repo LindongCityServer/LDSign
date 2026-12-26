@@ -75,7 +75,7 @@ def verify():
         times=[p.stat().st_mtime_ns for p in sorted(bus.CACHE.glob('*.png'))]
         assert bus.compile_bus(root,log)==1
         assert times==[p.stat().st_mtime_ns for p in sorted(bus.CACHE.glob('*.png'))]
-        assert len(set(MESSAGES))==len(MESSAGES)==5
+        assert len(set(MESSAGES))==len(MESSAGES)==6
         from bus_render import BLANK_PAIRS,glyph
         assert len(BLANK_PAIRS)==6 and set(BLANK_PAIRS)==set(MESSAGES)
         for face in (BLANK_PAIRS[:3],BLANK_PAIRS[3:]):assert len(set(face))==3
@@ -86,7 +86,7 @@ def verify():
         first=pool.panels('甲',[])
         second=pool.panels('乙',[])
         assert all(x is y for x,y in zip(first[:24],second[:24]))
-        assert all(x is y for x,y in zip(first[:4],first[20:24]))
+        assert BLANK_PAIRS[-1]==('热爱祖国 服务乘客','贡献社会 发展公交')
         coach=pool.panels('甲',[['K1',['甲','乙'],0,True,[]]],True)
         assert coach[6] is coach[7]
         pool.close()
@@ -194,7 +194,7 @@ def verify_columns():
     from bus_render import column_y
     for city,top,end,delta in [(False,24,332,44),(True,32,688,48)]:
         for col in range(2):
-            for n in ([16,17] if city else range(5,9)):
+            for n in ([16,17] if city else range(5,10)):
                 ys=[column_y(i,n,col,32,city) for i in range(n)]
                 assert ys[0]==top+delta*col and ys[-1]+32==end+delta*col
                 gaps=[b-a for a,b in zip(ys,ys[1:])]

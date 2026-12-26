@@ -6,9 +6,9 @@ import os,json,math,re
 MESSAGES=[
  ('发展公交事业','方便市民出行'),('请尊老爱幼','按次序上车'),
  ('爱护公交站务设施','讲文明 懂礼貌'),('改善市民乘车环境','促进公交事业发展'),
- ('爱护站牌设施','共建美好家园')]
+ ('爱护站牌设施','共建美好家园'),('热爱祖国 服务乘客','贡献社会 发展公交')]
 # Three slots per side. Match blank layers across poles for shared block IDs.
-BLANK_PAIRS=(*MESSAGES,MESSAGES[0])
+BLANK_PAIRS=tuple(MESSAGES)
 
 def font_path():
     return Path(os.environ.get('LDSIGN_CN',ROOT.parent/'MCP/ldpass-release/apps/web/public/fonts/HARMONYOS_SANS_SC_BOLD.TTF'))
