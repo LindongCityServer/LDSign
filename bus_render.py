@@ -190,7 +190,9 @@ def digits(im,s,x,y,w,h,route=False):
             for t in (4,10):d.rectangle((x+a+1,y+t,x+a+2,y+t+1),WHITE)
         else:
             pad=(3 if ch=='1' else 2) if route else 1
-            card_text(im,ch,x+a+pad,y,b-a-2*pad,h,WHITE,aa=route,numeric=True)
+            # Round glyph width once. Only the spacing absorbs fractional cells.
+            width=round(scale) if route and s.isdigit() else b-a
+            card_text(im,ch,x+a+pad,y,width-2*pad,h,WHITE,aa=route,numeric=True)
 
 def route_label(line):
     # Remove the route unit, not characters in a named road or service suffix.

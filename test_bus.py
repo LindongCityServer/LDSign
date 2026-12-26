@@ -12,6 +12,14 @@ def verify_card_text():
                       ('临东站东西专线','临东站东西专线'),('青年路专线','青年路专线')]:
         assert route_label(raw)==label
         assert number(raw).tobytes()==number(label).tobytes()
+    for label in ('118','111','188','1111','88'):
+        tile=number(label)
+        seen={}
+        for i,ch in enumerate(label):
+            pad=3 if ch=='1' else 2
+            x=11+round(i*53/len(label))+pad
+            glyph=tile.crop((x,9,x+round(53/len(label))-2*pad,36)).convert('RGB').tobytes()
+            assert glyph==seen.setdefault(ch,glyph)
     panel=number('155路区间')
     assert panel.size==(134,76)
     assert all(WHITE in panel.crop((22,y,128,y+5)).tobytes() for y in (18,67))
