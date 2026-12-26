@@ -160,6 +160,13 @@ def verify_pool():
     assert owners==[[0,0,0],[0,1,1],[0,2,1],[3,3,3]]
     assert bus.layer_owners(slots,1,3)[2]==[0,2,2]
     assert bus.layer_owners(slots,3,3)[1]==[1,1,1]
+    for pair in MESSAGES:
+        left,right,middle,lower=slogan(pair)
+        assert left.size==(134,76)
+        for y in range(19,380):
+            a,b,t=(left,right,y) if y<76 else ((middle,middle,y-76) if y<144 else (lower,lower,y-144))
+            for dx in range(3):
+                assert a.getpixel((20+dx,t))==b.getpixel(((229 if y<76 else 363)+dx,t))
     assert all(slogan(MESSAGES[0])[3].getpixel((x,13))==WHITE for x in (21,364))
     from bus_render import RED,PAPER
     for tile in coach_panel(None):

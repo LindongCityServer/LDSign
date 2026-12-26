@@ -188,9 +188,9 @@ def slogan(pair):
             if c==' ':continue
             y=column_y(row,len(phrase),col,height)
             put(im,c,255-col*172,y,46,height,NAVY)
-    return [im.crop(box).resize(size,0) for box,size in zip(
-        [(0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400)],
-        [(67,38),(250,76),(384,68),(384,256)])]
+    # The left rule crosses three tiles. Keep its pixel pitch continuous.
+    return [im.crop(box) for box in (
+        (0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400))]
 
 def coach_panel(card):
     im=canvas(256,768)
