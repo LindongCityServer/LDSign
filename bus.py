@@ -136,7 +136,7 @@ def layout(slots,tiles,active,previous,registered=None,prior=None):
         raise ValueError('ambiguous bus panel identity')
     return owners,panels,heads
 
-def compile_bus(server,log,world=None):
+def compile_bus(server,log,world=None,guides=None):
     CACHE.mkdir(parents=True,exist_ok=True)
     state=load()
     routes=state['routes']
@@ -158,7 +158,7 @@ def compile_bus(server,log,world=None):
     from bus_refs import scan
     replaced=[]
     locations={}
-    refs,pending=scan(Path(server),world,replaced,locations) if world else (None,[])
+    refs,pending=scan(Path(server),world,replaced,locations,*([guides] if guides is not None else [])) if world else (None,[])
     if refs is not None:
         refs.update(i for i,row in enumerate(slots) if row in pending)
         if max(refs)>=len(slots):raise ValueError('missing bus slot history')
@@ -267,4 +267,5 @@ def compile_bus(server,log,world=None):
     print('[LDSign] bus added',len(slots)-before,'active',len(active)-1,'pending',len(pending),'tiles',len(keep),flush=True)
     return revision
 def version():
-    return [1,20,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    from gb_pack import revision as guides
+    return [1,22,11+guides()+len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

@@ -50,7 +50,14 @@ installed=packs[0][1]/'scripts/bus_index.js'
 if installed.exists():
     saved=json.loads(installed.read_text('utf8').split('=',1)[1])['slots']
     if load()['slots'][:len(saved)]!=saved:raise ValueError('bus slot conflict: restore compiler/dist/bus')
-compile_bus(root,log,'Lindong')
+from bus_refs import GuideScan
+guides=GuideScan()
+compile_bus(root,log,'Lindong',guides)
+import gb_pack
+installed_gb=packs[0][1]/'scripts/gb_data.js'
+gb_pack.check_index(installed_gb)
+gb_pack.reconcile(guides,log)
+del guides  # Release scanned anchors and preview rows before building packs.
 version=bus_version()
 if any(max(e['version'],h['version'])>version for *_,e,h in packs):raise ValueError('downgrade')
 if added or live!=rows or any(e['version']!=version or h['version']!=version for *_,e,h in packs):
@@ -64,7 +71,7 @@ if added or live!=rows or any(e['version']!=version or h['version']!=version for
             for name in z.namelist():
                 if name.startswith(key+'/') and name!=key+'/manifest.json':
                     write(folder/name[3:],z.read(name))
-            for pat in (['textures/blocks/ldbus_*.png','textures/blocks/lsb*.png'] if key=='RP' else ['blocks/bus*_*.json']):
+            for pat in (['textures/blocks/ldbus_*.png','textures/blocks/lsb*.png','textures/blocks/gb*.png','textures/guide/*.png','models/blocks/gb.geo.json'] if key=='RP' else ['blocks/bus*_*.json','blocks/gb*.json']):
                 for f in folder.glob(pat):
                     if pat.endswith('/lsb*.png') and not re.fullmatch(r'lsb[0-9a-f]+',f.stem):continue
                     if key+'/'+f.relative_to(folder).as_posix() not in names:f.unlink()

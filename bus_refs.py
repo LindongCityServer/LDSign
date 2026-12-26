@@ -2,7 +2,7 @@
 import json,re,sys,struct,warnings
 from pathlib import Path
 
-def palette_refs(v,nb):
+def palette_refs(v,nb,guide=False):
     if v[0] not in (8,9):raise ValueError('unknown subchunk')
     offset=3 if v[0]==9 else 2
     for _ in range(v[1]):
@@ -22,13 +22,83 @@ def palette_refs(v,nb):
             t,n=nb.load(v[offset:],compressed=False,little_endian=True,offset=True,string_decoder=nb.utf8_escape_decoder)
             offset+=n
             m=re.fullmatch(r'ldsy:bus(\d+)_[0-4]',t.compound['name'].py_str)
+            if guide:
+                name=t.compound['name'].py_str
+                if re.fullmatch(r'ldsy:panel\d+',name):name='ldsy:gb0'
+                m=re.fullmatch(r'ldsy:gb(\d+)',name)
             if m and j in used:
                 for pos in range(4096):
                     if not bits or (words[pos//per]>>(bits*(pos%per)))&((1<<bits)-1)==j:
                         states=t.compound.get('states',{})
+                        if guide:
+                            yield int(m[1])*16+int(getattr(states.get('ldsy:slot'),'py_int',0)),pos
+                            continue
                         yield int(m[1]),int(m[0][-1]),pos,int(getattr(states.get('ldsy:panel'),'py_int',0))
 
-def scan(server,world,replaced,locations):
+def legacy_mount(db,nb,pos,row):
+    # Only pre-alignment, unedited drafts need a backing check. No persistent position index.
+    x,y,z=pos
+    for delta in (0,1,3,2):
+        d=(row[3]+delta)%4
+        dx,dz=((0,-1),(-1,0),(0,1),(1,0))[d]
+        a,c=x-dx,z-dz
+        try:v=db.get(struct.pack('<iiBb',a//16,c//16,47,y//16))
+        except KeyError:continue
+        if v[0] not in (8,9) or not v[1]:continue
+        off=3 if v[0]==9 else 2
+        bits=v[off]>>1
+        off+=1
+        idx=0
+        if bits:
+            per=32//bits
+            n=(a%16)*256+(c%16)*16+y%16
+            idx=(struct.unpack_from('<I',v,off+4*(n//per))[0]>>(bits*(n%per)))&((1<<bits)-1)
+            off+=4*(4095//per+2)
+        for _ in range(idx+1):
+            t,size=nb.load(v[off:],compressed=False,little_endian=True,offset=True,string_decoder=nb.utf8_escape_decoder)
+            off+=size
+        name=t.compound['name'].py_str
+        if name in ('ldsy:pole','mtc:ts_post'):return row[:3]+[d,1]
+        if re.fullmatch('roadstuff:zz[1-9]',name) or re.search(':(.*)(pole|ganzi|_post|_rod|_fence|iron_bars|_pillar)',name,re.I):
+            return row[:3]+[d,2]
+    return row
+
+class GuideScan:
+    # Consume references in the existing stopped-world pass. Ignore stale palette entries.
+    def __init__(self):
+        self.complete=False
+        self.slots=set()
+        self.anchors=set()
+        self.actors=[]
+        # Canonical rows are read-only during reconciliation. Bound distinct keys.
+        self._rows={}
+    def observe(self,k,v,nb,db=None):
+        if b'ldsy:gb' not in v and b'ldsy:panel' not in v:return
+        if len(k) in (10,14) and k[-2]==47:
+            x,z=struct.unpack_from('<ii',k)
+            y=struct.unpack('b',k[-1:])[0]
+            for slot,pos in palette_refs(v,nb,True):
+                if slot:self.slots.add(slot)
+                else:self.anchors.add((16*x+pos//256,16*y+pos%16,16*z+pos//16%16))
+        elif k.startswith(b'actorprefix') and b'ldsy:gbrow' in v:
+            import math
+            t=nb.load(v,compressed=False,little_endian=True,string_decoder=nb.utf8_escape_decoder).compound
+            if t['identifier'].py_str!='ldsy:gb_preview':return
+            props=t['DynamicProperties']['cbb6be12-6b37-4448-9522-662cd94aa300']
+            pos=tuple(math.floor(n.py_float) for n in t['Pos'])
+            raw=props['ldsy:gbrow'].py_str
+            row=self._rows.get(raw)
+            if row is None:
+                row=json.loads(raw)
+                if len(self._rows)<64:self._rows[raw]=row
+            if db is not None and row[4]==16 and 'ldsy:draft' in props and 'ldsy:aligned' not in props:
+                row=legacy_mount(db,nb,pos,row)
+            self.actors.append((pos,row))
+    def pending(self):
+        self._rows.clear()
+        return [r for pos,r in self.actors if pos in self.anchors]
+
+def scan(server,world,replaced,locations,guides=None):
     source=server/'worlds'/world/'db'
     if not (source/'CURRENT').exists():return None,[]
     try:
@@ -45,6 +115,7 @@ def scan(server,world,replaced,locations):
             chunks=0
             try:
                 for k,v in db.items():
+                    if guides is not None:guides.observe(k,v,nb,db)
                     if len(k) in (10,14) and k[-2]==47:
                         chunks+=1
                         if b'ldsy:bus' in v:
@@ -73,6 +144,7 @@ def scan(server,world,replaced,locations):
                             if not found:raise ValueError('unknown pending format')
             finally:db.close(compact=False)
             if not chunks:raise ValueError('no subchunks')
+            if guides is not None:guides.complete=True
         from bus import load
         state=load()
         if 'panels' not in state:return None,pending

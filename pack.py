@@ -34,6 +34,8 @@ def build():
     inject(files, textures, ROOT)
     from bus_pack import inject_bus
     inject_bus(files,textures)
+    from gb_pack import inject as guides
+    guides(files,textures)
     for key in ("nanshuncheng", "qingniannan"):
         files[f"BP/functions/ldsy_{key}.mcfunction"]
         files[f"BP/functions/ldsy_parts/{key}.mcfunction"]
@@ -60,7 +62,7 @@ def build():
         ]
         files[f"BP/blocks/road{start // 8}.json"] = json.dumps(data, indent=1).encode()
     files["BP/scripts/index.js"] = ("export const roads=" + json.dumps(roads, ensure_ascii=False)).encode()
-    files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes() + b'\nimport "./bus.js"\n'
+    files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes() + b'\nimport "./bus.js"\nimport "./gb.js"\n'
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:

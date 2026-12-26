@@ -53,7 +53,19 @@ def before_start(server,world):
     added=append(rows)
     cfg=server/'behavior_packs/LDSignDDUI/manifest.json'
     from bus import compile_bus,version
-    compile_bus(server,log,world)
+    import gb_pack
+    scripts=server/'behavior_packs/LDSignDDUI/scripts'
+    live=json.loads((scripts/'index.js').read_text('utf8').split('=',1)[1])
+    if json.loads((ROOT/'order.json').read_bytes())[:len(live)]!=live:raise ValueError('road slot conflict')
+    from bus import load
+    old=json.loads((scripts/'bus_index.js').read_text('utf8').split('=',1)[1])['slots']
+    if load()['slots'][:len(old)]!=old:raise ValueError('bus slot conflict')
+    gb_pack.check_index(scripts/'gb_data.js')
+    from bus_refs import GuideScan
+    guides=GuideScan()
+    compile_bus(server,log,world,guides)
+    gb_pack.reconcile(guides,log)
+    del guides  # Release scanned anchors and preview rows before building packs.
     if added or json.loads(cfg.read_bytes())['header']['version']<version():
         build()
         install(server,world,ROOT/'dist/LDSign-Glyphs.mcaddon')

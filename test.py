@@ -46,7 +46,24 @@ for(const [s] of roads)assert.equal(compose(s).slots.length,s.length)
     assert fit('路'*24,'roadName')==(0,.228)
     assert fit('W'*32,'roadNamePinyin')==(0,.634)
     categories=json.loads(z.read('BP/item_catalog/crafting_item_catalog.json'))['minecraft:crafting_items_catalog']['categories']
-    group,=categories[0]['groups']
+    group,*guides=categories[0]['groups']
+    assert len(guides)==3
+    from gb_render import MENU
+    ids=set()
+    for catalog in guides:
+        for item in catalog['items']:
+            path='BP/items/'+item.split(':')[1]+'.json'
+            data=json.loads(z.read(path))['minecraft:item']
+            assert data['description']['identifier']==item
+            assert data['description']['menu_category']['group']==catalog['group_identifier']['name']
+            assert data['components']['minecraft:block_placer']['block']=='ldsy:gb0'
+            ids.add(item)
+    aliases={'ldsy:guide_'+i for i in ('9','10','11','37')}
+    assert len(MENU)==58 and len(ids)==54
+    assert 'ldsy:guide_6' in ids and 'ldsy:guide_41' in ids and ids.isdisjoint(aliases)
+    for old in aliases:
+        data=json.loads(z.read('BP/items/'+old.split(':')[1]+'.json'))['minecraft:item']
+        assert data['description']['identifier']==old and 'menu_category' not in data['description']
     visible=set()
     for n in z.namelist():
         if n.endswith('.png'):assert z.read(n)[25]==3,n
