@@ -27,7 +27,8 @@ def mask(s):
     ImageDraw.Draw(a).text((-x,-y),s,font=f,fill=1)
     return a
 
-COLORS=[(0,0,0),(229,228,218),(183,45,48),(16,51,128),(15,125,87),(255,255,255),(13,40,82),(48,49,52)]
+LINE_BLUE=(16,51,128)
+COLORS=[(0,0,0),(229,228,218),(183,45,48),LINE_BLUE,(15,125,87),(255,255,255),LINE_BLUE,(48,49,52)]
 PAPER,RED,BLUE,GREEN,WHITE,NAVY,EDGE=range(1,8)
 
 def canvas(w,h,color=PAPER):
@@ -85,7 +86,9 @@ def price(raw):
 def card_fonts():
     medium=Path(os.environ.get('LDSIGN_MEDIUM',font_path().with_name('HARMONYOS_SANS_SC_MEDIUM.TTF')))
     digits=Path(os.environ.get('LDSIGN_DIGITS',Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts/arialbd.ttf'))
-    return (medium if medium.is_file() else font_path(),digits if digits.is_file() else font_path())
+    regular=medium.with_name("HARMONYOS_SANS_SC_REGULAR.TTF")
+    if not regular.is_file():regular=medium if medium.is_file() else font_path()
+    return (medium if medium.is_file() else font_path(),digits if digits.is_file() else font_path(),regular)
 
 @lru_cache(2)
 def card_font(numeric):
@@ -102,9 +105,28 @@ def card_mask(s,w,h,numeric):
 
 def card_canvas(w,h):
     im=canvas(w,h)
-    im.putpalette(bytes(v for rgb in [(0,0,0),(245,244,236),(172,21,28),(16,51,128),
-        (0,107,71),(255,255,255),(8,28,56),(48,49,52)] for v in rgb))
+    im.putpalette(bytes(v for rgb in [(0,0,0),(245,244,236),(172,21,28),LINE_BLUE,
+        (0,107,71),(255,255,255),LINE_BLUE,(48,49,52)] for v in rgb))
     return im
+
+@lru_cache(2048)
+def solid_mask(s,w,h,numeric):
+    a=card_mask(s,w,h,numeric)
+    cutoff=113 if h<=13 else 118
+    out=a.point(lambda i:255 if i>=cutoff else 0)
+    if h>18 or numeric:return out
+    # Restore a thin vertical ridge only where the binary stroke breaks.
+    src=a.load()
+    dst=out.load()
+    for x in range(w):
+        for y in range(1,h-1):
+            if not 72<=src[x,y]<cutoff:continue
+            if min(src[x,y-1],src[x,y+1])<72:continue
+            if x and src[x-1,y]>=src[x,y]:continue
+            if x+1<w and src[x+1,y]>src[x,y]:continue
+            if max(src[x,y-1],src[x,y+1])>=cutoff or (y>1 and y+2<h and min(src[x,y-2],src[x,y+2])>=72):
+                dst[x,y]=255
+    return out
 
 def card_text(im,s,x,y,w,h,c,aa=False,numeric=False):
     if not s or min(w,h)<=0:return
@@ -115,7 +137,7 @@ def card_text(im,s,x,y,w,h,c,aa=False,numeric=False):
     a=card_mask(s,w,h,numeric)
     if a is None:return
     if not aa:
-        im.paste(c,(x,y,x+w,y+h),a.point(lambda i:255 if i>=(113 if h<=13 else 118) else 0))
+        im.paste(c,(x,y,x+w,y+h),solid_mask(s,w,h,numeric))
         return
     # Two opaque intermediate colours, shared by all glyphs on this tile.
     bg=im.getpixel((x,y))
@@ -134,6 +156,9 @@ def card_text(im,s,x,y,w,h,c,aa=False,numeric=False):
     im.paste(Image.frombytes('P',(w,h),a.tobytes().translate(lut)),(x,y))
 
 def digits(im,s,x,y,w,h,route=False):
+    if s=='—':
+        ImageDraw.Draw(im).rectangle((x+w//2-10,y+h//2,x+w//2+10,y+h//2+1),WHITE)
+        return
     if not re.fullmatch(r'[0-9:—]+',s):
         return card_text(im,s,x,y,w,h,WHITE,aa=route)
     parts=[1 if ch.isdigit() else .47 if ch==':' else 1.18 for ch in s]
@@ -167,7 +192,7 @@ def number(line):
     digits(im,label,11*scale,9*scale,53*scale,27*scale,True)
     return im
 
-def destination(nxt):
+def destination(nxt,a,b):
     im=card_canvas(250,76)
     d=ImageDraw.Draw(im)
     d.rectangle((0,10,239,11),EDGE)
@@ -177,12 +202,69 @@ def destination(nxt):
         card_text(im,'站',4,34,19,18,RED)
         spread(im,nxt,33,16,199,35,RED,card=True,aa=True,station=True)
     else:
-        for x,ch in zip((68,135),'终点'):card_text(im,ch,x,16,47,35,RED,aa=True)
+        for x,ch in zip((70,133),'终点'):card_text(im,ch,x,16,35,35,RED,aa=True)
+    size=min(17,209//max(1,len(a)+len(b)))
+    left=round(209*len(a)/(len(a)+len(b)))
+    y=65-size//2
+    spread(im,a,5,y,left,size,NAVY,card=True)
+    spread(im,b,24+left,y,209-left,size,NAVY,card=True)
+    x=7+left
+    d.rectangle((x,64,x+9,66),RED)
+    d.polygon([(x+9,60),(x+15,65),(x+9,70)],RED)
     return im
 
 def fare_width(routes):
     longest=max((len(price(row[4])) for row in routes.values() if len(row)>4),default=0)
     return min(114,16*longest) or 114
+
+def departures(a,b,times,hours):
+    def split(value):
+        clocks=re.findall(r'\d{1,2}:\d{2}',value or '')
+        if len(clocks)>=2:return clocks[0],clocks[-1]
+        if not clocks:return '—','—'
+        return ('—',clocks[0]) if '末' in value or value.startswith(('-', '—')) else (clocks[0],'—')
+    if not any(t and t!='—' for t in times):
+        times=[hours,hours]
+    return [(name,*split(times[i] if i<len(times) else '')) for i,name in enumerate((a,b))]
+
+@lru_cache(1)
+def caption_font():
+    return ImageFont.truetype(str(card_fonts()[2]),10)
+
+def caption(im,text,center,y,width,*,right=None,left=None):
+    if not text:return
+    # Rasterize at native size. Keep six opaque coverage levels on paper.
+    font=caption_font()
+    mask=Image.new('L',(max(width,10*len(text)),11))
+    draw=ImageDraw.Draw(mask)
+    step=(mask.width-10)/max(1,len(text)-1)
+    for i,ch in enumerate(text):
+        x=round(i*step) if len(text)>1 else width//2-5
+        if ch=='：':
+            for dy in (3,7):draw.point((x+5,dy),255)
+            continue
+        l,t,r,b=font.getbbox(ch)
+        draw.text((x+(10-r-l)//2,(11-b-t)//2),ch,font=font,fill=255)
+    if mask.width>width:
+        mask=mask.resize((width,11),Image.Resampling.LANCZOS)
+    pal=im.getpalette()
+    ids=[PAPER]
+    for k in range(1,5):
+        rgb=[round((pal[PAPER*3+j]*(5-k)+pal[NAVY*3+j]*k)/5) for j in range(3)]
+        idx=next((i for i in range(0,len(pal),3) if pal[i:i+3]==rgb),len(pal))
+        if idx==len(pal):pal.extend(rgb)
+        ids.append(idx//3)
+    im.putpalette(pal)
+    ids.append(NAVY)
+    pixels=mask.tobytes().translate(bytes(ids[round(v/51)] for v in range(256)))
+    tile=Image.frombytes('P',mask.size,pixels)
+    if right is None and left is None:
+        im.paste(tile,(center-width//2,y))
+    else:
+        bounds=mask.point(lambda v:255 if v>=26 else 0).getbbox()
+        if bounds:
+            start=left if left is not None else right-bounds[2]+bounds[0]
+            im.paste(tile.crop(bounds),(start,y+bounds[1]))
 
 def service(a,b,times,hours,fare,width=114):
     im=card_canvas(384,68)
@@ -191,29 +273,20 @@ def service(a,b,times,hours,fare,width=114):
     label=price(fare)
     rows=[label] if len(label)<=8 else [label[:(len(label)+1)//2],label[(len(label)+1)//2:]]
     for i,row in enumerate(rows):
-        spread(im,row,75-width//2,(5 if len(rows)==1 else 3+i*11),width,14 if len(rows)==1 else 10,NAVY,card=True)
-    size=min(17,209//max(1,len(a)+len(b)))
-    left=round(209*len(a)/(len(a)+len(b)))
-    y=12-size//2
-    spread(im,a,139,y,left,size,NAVY,card=True)
-    spread(im,b,158+left,y,209-left,size,NAVY,card=True)
-    x=141+left
-    d.rectangle((x,11,x+9,13),RED)
-    d.polygon([(x+9,7),(x+15,12),(x+9,17)],RED)
+        span=min(width,14*len(row))
+        caption(im,row,75,7 if len(rows)==1 else 1+i*11,span)
+    caption(im,'服务热线：12345',None,7,136,right=368)
     d.rectangle((17,25,367,64),GREEN)
-    card_text(im,'首末车时间：',21,32,118,26,WHITE)
-    def fmt(s):return re.sub(r'\b0(\d):',r'\1:',s.replace('-','—'))
-    if any(t and t!='—' for t in times) or not hours:
-        for i,s in enumerate((a,b)):
-            y=28+i*18
-            spread(im,s,145,y,99,15,WHITE,card=True)
-            t=times[i] if i<len(times) else ''
-            if t and t!='—':digits(im,fmt(t),252,y,109,15)
-            else:d.rectangle((295,y+7,318,y+8),WHITE)
-    else:
-        card_text(im,'全线',157,36,47,17,WHITE)
-        digits(im,fmt(hours),217,36,139,17)
+    card_text(im,'首末班车时间：',22,35,126,19,WHITE)
+    for i,(name,first,last) in enumerate(departures(a,b,times,hours)):
+        y=28+i*18
+        spread(im,name,154,y,94,15,WHITE,card=True)
+        digits(im,time_range(first,last),254,y,107,15)
     return im
+
+def time_range(first,last):
+    if first==last=='—':return '—'
+    return '—'.join(re.sub(r'^0(?=\d:)', '', t) if t!='—' else '--:--' for t in (first,last))
 
 def station_box(i,total):
     rows=(total+1)//2
@@ -225,6 +298,8 @@ def station_box(i,total):
     x=34+col*176
     return x,y,x+150,y+height
 
+DOT_ROWS=tuple(y for y in range(39,219,10) if y not in (119,129,139))
+
 def stops(seq):
     im=card_canvas(394,262)
     d=ImageDraw.Draw(im)
@@ -232,8 +307,7 @@ def stops(seq):
     d.rectangle((10,250,383,251),EDGE)
     for x in (20,369):
         d.rectangle((x,8,x+4,244),RED)
-        for y in range(39,219,10):
-            if y in (119,129,139):continue
+        for y in DOT_ROWS:
             d.ellipse((x+1,y,x+3,y+2),PAPER)
     for x in (193,199):d.rectangle((x,8,x+1,244),RED)
     for i,s in enumerate(seq):
@@ -255,7 +329,7 @@ def column_y(row,count,col,height,city=False):
     return start+col*offset+round(row*(span-height)/(count-1))
 
 def slogan(pair):
-    im=canvas(384,400)
+    im=card_canvas(384,400)
     d=ImageDraw.Draw(im)
     d.rectangle((10,10,373,389),outline=EDGE,width=2)
     for x in (20,189,194,363):d.rectangle((x,19,x+2,379),RED)
@@ -271,14 +345,20 @@ def slogan(pair):
     return [im.crop(box) for box in (
         (0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400))]
 
+def coach_rule(d,x,top,bottom):
+    d.rectangle((x,top,x+3,bottom),RED)
+    # Same 15 dots and centre gap as the ordinary card, scaled to this rail.
+    for y in DOT_ROWS:
+        pos=top+round((y-8)*(bottom-top)/236)
+        d.rectangle((x+1,pos,x+2,pos+1),WHITE)
+
 def coach_panel(card):
-    im=canvas(256,768)
+    im=card_canvas(256,768)
     d=ImageDraw.Draw(im)
     d.rectangle((8,8,247,759),outline=EDGE,width=2)
     if not card:
         for x in (17,235):
-            d.rectangle((x,36,x+3,731),RED)
-            for y in range(52,720,16):d.rectangle((x+1,y,x+2,y+1),WHITE)
+            coach_rule(d,x,36,731)
         for x in (124,130):d.rectangle((x,36,x+1,731),RED)
         for x,s in [(158,'促进公交事业发展 改善市民乘车环境'),(70,'讲文明 懂礼貌 爱护公交站务设施')]:
             for j,ch in enumerate(s):
@@ -291,23 +371,21 @@ def coach_panel(card):
         spread(im,b,142,47,98,25,BLUE)
         d.polygon([(117,58),(131,58),(131,54),(140,60),(131,66),(131,62),(117,62)],RED)
         d.rectangle((12,94,243,166),GREEN)
-        put(im,'首末车时间：',17,119,79,21,WHITE)
-        for j,stop in enumerate((a,b)):
-            y=104+30*j
-            if not any(times) and hours:
-                put(im,'全线 '+hours,103,119,134,20,WHITE)
-                break
-            spread(im,stop,101,y,54,18,WHITE)
-            t=times[j] if j<len(times) else ''
-            put(im,(t or '—').replace('-','—'),161,y,76,17,WHITE)
-        if fare:spread(im,price(fare),26,175,204,14,NAVY)
+        card_text(im,'首末班车时间：',17,124,84,13,WHITE)
+        for j,(stop,first,last) in enumerate(departures(a,b,times,hours)):
+            y=109+28*j
+            spread(im,stop,105,y,57,14,WHITE,card=True)
+            card_text(im,time_range(first,last),166,y,73,14,WHITE)
+        if fare:
+            label=price(fare)
+            caption(im,label,None,182,min(76,14*len(label)),left=29)
+        caption(im,'服务热线：12345',None,182,118,right=227)
         for x in (17,235):
-            d.rectangle((x,208,x+3,728),RED)
-            for y in range(222,720,16):d.rectangle((x+1,y,x+2,y+1),PAPER)
+            coach_rule(d,x,208,728)
         step=520/len(seq)
         h=max(1,min(30,int(step)-2))
         for k,stop in enumerate(seq):
-            spread(im,stop,32,round(208+(k+.5)*step-h/2),192,h,RED if k==i else BLUE)
+            spread(im,stop,32,round(208+(k+.5)*step-h/2),192,h,RED if k==i else BLUE,card=True)
     return [im.crop((0,y,256,y+256)) for y in (0,256,512)]
 
 def coach_head(name,card):
@@ -376,7 +454,7 @@ class Renderer:
             line,seq,i,start,times,*details=cards[j]
             hours,fare=(details+['',''])[:2]
             result.extend([self.part(number,line),
-                self.part(destination,seq[i+1] if i+1<len(seq) else ''),
+                self.part(destination,seq[i+1] if i+1<len(seq) else '',seq[0],seq[-1]),
                 self.part(service,seq[0],seq[-1],tuple(times),hours,fare,self.fare_width),
                 self.part(self.listing,tuple(seq),i)])
         active=[c for c in cards if c]
@@ -396,7 +474,9 @@ class Renderer:
     def close(self):
         self.keys.clear()
         self.base.cache_clear()
+        solid_mask.cache_clear()
         card_mask.cache_clear()
+        caption_font.cache_clear()
         card_font.cache_clear()
         glyph.cache_clear()
         mask.cache_clear()

@@ -20,14 +20,47 @@ def verify_card_text():
     for x in (22,371):
         assert [y for y in range(29,222,10) if tiles[3].getpixel((x,y))==PAPER]==[
             y for y in range(39,219,10) if y not in (119,129,139)]
+    from bus_render import card_mask,solid_mask
+    for ch in '高德南街站':
+        raw=card_mask(ch,15,12,False)
+        protected=solid_mask(ch,15,12,False)
+        for x in range(15):
+            for y in range(12):
+                a=raw.getpixel((x,y))
+                b=protected.getpixel((x,y))
+                if a>=113:assert b==255
+                if b and a<113:
+                    assert 0<y<11 and min(raw.getpixel((x,v)) for v in (y-1,y,y+1))>=72
     route=number('214路')
-    nxt=destination('金阳大街临北路')
+    terminal=destination('','机场高速口','北站北广场')
+    for x in (70,133):
+        assert terminal.crop((x,16,x+35,51)).getextrema()[1]>PAPER
+    assert terminal.crop((105,16,133,51)).getextrema()==(PAPER,PAPER)
+    nxt=destination('金阳大街临北路','机场高速口','北站北广场')
     assert route.size==(67,38) and nxt.size==(250,76)
-    assert len(route.getcolors())==6 and len(nxt.getcolors())==5
+    assert len(route.getcolors())==6 and len(nxt.getcolors())==6
     assert max(nxt.crop((0,0,33,76)).tobytes())<8
     assert max(nxt.crop((33,0,233,76)).tobytes())==9
     info=service('机场高速口','北站北广场',['05:30-22:00','05:45-21:52'],'','2元')
-    assert info.size==(384,68) and max(info.tobytes())<8
+    from bus_render import coach_panel,BLUE,NAVY
+    coach=coach_panel(['214',['甲','乙'],0,False,[],'','2元'])[0]
+    assert max(coach.crop((12,182,102,193)).tobytes())>=8
+    for amount in ('2元','1.5元','2元，学生免费'):
+        panel=coach_panel(['214',['甲','乙'],0,False,[],'',amount])[0]
+        ink=[x for x in range(10,246) if any(panel.getpixel((x,y))!=PAPER for y in range(182,193))]
+        assert (min(ink),max(ink))==(29,226) and not set(ink).intersection(range(105,109))
+    for tile,y,right,width in ((info,7,368,136),(coach,182,227,118)):
+        xs=[x for x in range(right-width,right) if any(tile.getpixel((x,j))!=PAPER for j in range(y,y+11))]
+        assert tile.getpalette()[3*NAVY:3*NAVY+3]==tile.getpalette()[3*BLUE:3*BLUE+3]==[16,51,128]
+        assert NAVY in tile.crop((right-width,y,right,y+11)).tobytes()
+        assert max(xs)==right-1 and width-11<=max(xs)-min(xs)<width
+    from bus_render import time_range
+    assert time_range('05:30','22:00')=='5:30—22:00'
+    assert time_range('—','—')=='—'
+    assert WHITE in info.crop((22,35,148,54)).tobytes()
+    assert WHITE in coach.crop((17,124,101,137)).tobytes()
+    assert info.size==(384,68) and 8<=max(info.tobytes())<12
+    assert max(info.crop((0,25,384,68)).tobytes())<8
     seq=['人杰湖公园']*35
     base=stops(seq)
     assert base.size==(394,262) and max(base.tobytes())<8
@@ -49,9 +82,13 @@ def verify_fares():
     assert price('40元')=='票价肆拾元'
     assert price('2元，学生免费')=='票价贰元，学生免费'
     assert price('')==''
+    from bus_render import departures
+    assert departures('甲','乙',line['times'],'')==[('甲','05:30','22:30'),('乙','05:45','22:45')]
+    assert departures('甲','乙',[], '05:30-22:45')==[('甲','05:30','22:45'),('乙','05:30','22:45')]
+    assert departures('甲','乙',['末班 22:45'],'')==[('甲','—','22:45'),('乙','—','—')]
     from PIL import ImageChops
     def image(*args):return service('甲','乙',*args).convert('RGB')
-    for args,box in [(([], '', '2元'),(18,0,135,25)),(([], '05:30-22:45',''),(139,25,368,65)),((line['times'],'',''),(139,25,368,65))]:
+    for args,box in [(([], '', '2元'),(18,0,135,25)),(([], '05:30-22:45',''),(17,25,368,65)),((line['times'],'',''),(17,25,368,65))]:
         diff=ImageChops.difference(image([], '', ''),image(*args)).getbbox()
         assert diff and box[0]<=diff[0]<diff[2]<=box[2] and box[1]<=diff[1]<diff[3]<=box[3],diff
     for size in range(2,81):
@@ -74,12 +111,18 @@ def verify_fares():
 def verify():
     verify_card_text()
     verify_fares()
-    from bus_render import EDGE,NAVY,fare_width,slogan
+    from bus_render import EDGE,PAPER,fare_width,slogan
     assert fare_width({'a':[None]*4+['2元'],'b':[None]*4+['25元']})==96
     for amount in ('2元','1.5元','25元'):
         card=service('甲','乙',[],'',amount,96)
-        xs=[x for x in range(18,133) if any(card.getpixel((x,y))==NAVY for y in range(24))]
-        assert min(xs)<=29 and max(xs)>=120,(amount,min(xs),max(xs))
+        xs=[x for x in range(18,133) if any(card.getpixel((x,y))!=PAPER for y in range(24))]
+        assert abs(min(xs)+max(xs)-149)<=4
+        if amount=='2元':
+            assert max(xs)-min(xs)<56
+            for left,right in ((18,133),(140,368)):
+                strip=card.crop((left,0,right,25))
+                assert max(strip.tobytes())>=8
+                assert all(strip.getpixel((x,y))==PAPER for x in range(strip.width) for y in (*range(7),*range(18,25)))
     for label in ('104路','138路区间',''):
         tiles=Renderer(lambda im:im).panels('甲',[[label,['甲','乙'],0,True,[]]]) if label else slogan(MESSAGES[0])
         for im,(x,y,w,h) in zip(tiles,[(0,0,134,76),(134,0,250,76),(0,76,384,68),(0,144,384,256)]):
@@ -205,7 +248,13 @@ def verify_pool():
     for tile in coach_panel(None):
         for y in (40,128,210):
             assert [tile.getpixel((x,y)) for x in (125,128,130)]==[RED,PAPER,RED]
-    assert all(coach_panel(None)[0].getpixel((x,52))==WHITE for x in (18,236))
+    paper=stops(['甲','乙']).convert('RGB').getpixel((0,0))
+    assert slogan(MESSAGES[0])[0].convert('RGB').getpixel((0,0))==paper
+    for card in (None,['214路',['甲','乙'],0,True,[],'05:30-22:00','2元']):
+        tiles=coach_panel(card)
+        assert all(tile.convert('RGB').getpixel((0,0))==paper for tile in tiles)
+        for x in (18,236):
+            assert sum(tile.getpixel((x,y))==WHITE for k,tile in enumerate(tiles) for y in range(256) if (k*256+y)>= (208 if card else 36))==30
     with TemporaryDirectory() as folder:
         root=Path(folder)
         for key in ['blank','live']:(root/(key+'.png')).write_bytes(key.encode())
