@@ -5,7 +5,7 @@ from pathlib import Path
 import os,json,math,re
 MESSAGES=[
  ('发展公交事业','方便市民出行'),('请尊老爱幼','按次序上车'),
- ('爱护公交站务设施','讲文明懂礼貌'),('改善市民乘车环境','促进公交事业发展'),
+ ('爱护公交站务设施','讲文明 懂礼貌'),('改善市民乘车环境','促进公交事业发展'),
  ('爱护站牌设施','共建美好家园')]
 # Three slots per side. Match blank layers across poles for shared block IDs.
 BLANK_PAIRS=(*MESSAGES,MESSAGES[0])
@@ -185,6 +185,7 @@ def slogan(pair):
     for col,phrase in enumerate(pair):
         height=min(46,310//max(map(len,pair))-5)
         for row,c in enumerate(phrase):
+            if c==' ':continue
             y=column_y(row,len(phrase),col,height)
             put(im,c,255-col*172,y,46,height,NAVY)
     return [im.crop(box).resize(size,0) for box,size in zip(
