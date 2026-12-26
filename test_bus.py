@@ -6,7 +6,20 @@ import bus
 from bus_render import Renderer,MESSAGES,service,price,stops,marked,station_box
 
 def verify_card_text():
-    from bus_render import number,destination
+    from bus_render import number,destination,route_label,PAPER,WHITE,header
+    for raw,label in [('155路','155'),('155路区间','155区间'),('323路区间','323区间'),
+                      ('178路支线','178支线'),('机场巴士一号线','机场巴士一号线'),
+                      ('临东站东西专线','临东站东西专线'),('青年路专线','青年路专线')]:
+        assert route_label(raw)==label
+        assert number(raw).tobytes()==number(label).tobytes()
+    panel=number('155路区间')
+    assert panel.size==(134,76)
+    assert all(WHITE in panel.crop((22,y,128,y+5)).tobytes() for y in (18,67))
+    tiles=Renderer(lambda im:im).panels('人杰湖公园',[['155路区间',['机场','人杰湖公园'],1,False,[]]])
+    assert tiles[24].tobytes()==header('人杰湖公园',('155区间',),True).tobytes()
+    for x in (22,371):
+        assert [y for y in range(29,222,10) if tiles[3].getpixel((x,y))==PAPER]==[
+            y for y in range(39,219,10) if y not in (119,129,139)]
     route=number('214路')
     nxt=destination('金阳大街临北路')
     assert route.size==(67,38) and nxt.size==(250,76)
@@ -54,7 +67,8 @@ def verify_fares():
     assert base.crop(station_box(8,17)).getcolors()!=[(150*14,1)]
     assert base.crop(station_box(17,18)).getcolors()==[(150*14,1)]
     assert marked(base,9,17).tobytes()!=base.tobytes()
-    assert base.getpixel((22,30))==1
+    assert base.getpixel((22,30))==2
+    assert base.getpixel((22,40))==1
     assert base.getpixel((21,36))==2
 
 def verify():

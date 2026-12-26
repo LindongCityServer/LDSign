@@ -51,11 +51,12 @@ def glyph(s,w,h):
 def put(im,s,x,y,w,h,c):
     if s and w>0 and h>0:im.paste(c,(x,y,x+w,y+h),glyph(s,w,h))
 
-def spread(im,s,x,y,w,h,c,*,card=False,aa=False):
+def spread(im,s,x,y,w,h,c,*,card=False,aa=False,station=False):
     groups=re.findall(r'\d+|.',s)
     if not groups:return
     units=[len(t)*.6 if t.isdigit() else 1 for t in groups]
-    size=min(h,(w-max(0,len(groups)-1))/sum(units))
+    # Compensate for the narrow mesh only when the stop name has room.
+    size=min(1.28*h if station else h,(w-max(0,len(groups)-1))/sum(units))
     gap=(w-size*sum(units))/max(1,len(groups)-1)
     if len(groups)==1:x+=(w-size*units[0])/2
     for t,u in zip(groups,units):
@@ -150,8 +151,12 @@ def digits(im,s,x,y,w,h,route=False):
             pad=(3 if ch=='1' else 2) if route else 1
             card_text(im,ch,x+a+pad,y,b-a-2*pad,h,WHITE,aa=route,numeric=True)
 
+def route_label(line):
+    # Remove the route unit, not characters in a named road or service suffix.
+    return re.sub(r'(?<=\d)路','',line.removesuffix('路'))
+
 def number(line):
-    label=line.removesuffix("路")
+    label=route_label(line)
     scale=1 if label.isdigit() and len(label)<=4 else 2
     # Each module maps to integer pixels on the 384 x 400 card.
     im=card_canvas(67*scale,38*scale)
@@ -170,7 +175,7 @@ def destination(nxt):
     if nxt:
         card_text(im,'下',4,15,19,18,RED)
         card_text(im,'站',4,34,19,18,RED)
-        spread(im,nxt,33,16,199,35,RED,card=True,aa=True)
+        spread(im,nxt,33,16,199,35,RED,card=True,aa=True,station=True)
     else:
         for x,ch in zip((68,135),'终点'):card_text(im,ch,x,16,47,35,RED,aa=True)
     return im
@@ -227,11 +232,13 @@ def stops(seq):
     d.rectangle((10,250,383,251),EDGE)
     for x in (20,369):
         d.rectangle((x,8,x+4,244),RED)
-        for y in range(29,222,10):d.ellipse((x+1,y,x+3,y+2),PAPER)
+        for y in range(39,219,10):
+            if y in (119,129,139):continue
+            d.ellipse((x+1,y,x+3,y+2),PAPER)
     for x in (193,199):d.rectangle((x,8,x+1,244),RED)
     for i,s in enumerate(seq):
         x,y,r,b=station_box(i,len(seq))
-        spread(im,s,x,y,r-x,b-y,NAVY,card=True)
+        spread(im,s,x,y,r-x,b-y,NAVY,card=True,station=True)
     return im
 
 def marked(base,i,total):
@@ -326,7 +333,7 @@ def coach_head(name,card):
     if card:
         line,seq=card[:2]
         w=min(206,len(line)*14)
-        put(im,line.removesuffix('路'),128-w//2,173,w,21,WHITE)
+        put(im,route_label(line),128-w//2,173,w,21,WHITE)
         spread(im,seq[0],10,207,100,30,WHITE)
         spread(im,seq[-1],146,207,100,30,WHITE)
         put(im,'→',115,215,26,13,WHITE)
@@ -376,7 +383,7 @@ class Renderer:
         groups=[[],[]]
         for c in active:
             group=groups[int(c[2] in (0,len(c[1])-1))]
-            line=c[0].removesuffix('路')
+            line=route_label(c[0])
             if line not in group:group.append(line)
         for idx,group in enumerate(groups):
             if group or (not idx and not active):
@@ -432,9 +439,15 @@ def header(name,group,terminal=False):
     box(14,80,302,76,6,7,2)
     if name:
         w=278
-        horizontal(name,(330-w)//2,90,w,37,7)
+        pitch=w/len(name)
+        for j,ch in enumerate(name):
+            a=mask(ch)
+            width=max(1,min(int(pitch*.94),round(37*1.28*a.width/a.height)))
+            cx=165+round((j-(len(name)-1)/2)*min(61,pitch))
+            text(ch,cx-width//2,90,width,37,7)
         roman=' '.join(py.get(c,c if c.isascii() else '') for c in name)
-        w=min(270,len(roman)*8)
+        letters=mask(roman)
+        w=min(270,round(letters.width/letters.height*14*1.26))
         text(roman,(330-w)//2,133,w,14,7)
     box(14,163,302,156,10,14,2)
     if terminal:
