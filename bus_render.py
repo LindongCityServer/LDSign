@@ -2,14 +2,13 @@ from PIL import Image,ImageDraw,ImageFont
 from functools import lru_cache
 from bus import ROOT
 from pathlib import Path
-import os,json,math,random,re
+import os,json,math,re
 MESSAGES=[
  ('发展公交事业','方便市民出行'),('请尊老爱幼','按次序上车'),
  ('爱护公交站务设施','讲文明懂礼貌'),('改善市民乘车环境','促进公交事业发展'),
- ('车停稳再上车','先下车后上车'),('文明乘公交','温暖一座城'),
- ('雪天路面滑','上下车慢行'),('排队有秩序','乘车讲文明'),
- ('候车请站稳','莫把车道占'),('车厢多礼让','出行更顺畅'),
- ('爱护站牌设施','共建美好家园'),('下车带好物品','过街请走横道')]
+ ('爱护站牌设施','共建美好家园')]
+# Three slots per side. Match blank layers across poles for shared block IDs.
+BLANK_PAIRS=(*MESSAGES,MESSAGES[0])
 
 def font_path():
     return Path(os.environ.get('LDSIGN_CN',ROOT.parent/'MCP/ldpass-release/apps/web/public/fonts/HARMONYOS_SANS_SC_BOLD.TTF'))
@@ -18,6 +17,10 @@ def font():
     return ImageFont.truetype(str(font_path()),80)
 @lru_cache(2048)
 def mask(s):
+    if s=='一':
+        a=Image.new('1',(80,80))
+        ImageDraw.Draw(a).rectangle((3,35,76,44),1)
+        return a
     f=font()
     x,y,r,b=f.getbbox(s)
     a=Image.new('1',(max(1,r-x),max(1,b-y)))
@@ -34,6 +37,14 @@ def canvas(w,h,color=PAPER):
 
 @lru_cache(1536)
 def glyph(s,w,h):
+    if s=='一':
+        # Draw at final size so thresholding cannot remove the only stroke.
+        a=Image.new('1',(w,h))
+        thick=max(1,round(h/8))
+        top=(h-thick)//2
+        inset=w//18
+        ImageDraw.Draw(a).rectangle((inset,top,w-1-inset,top+thick-1),1)
+        return a
     a=mask(s)
     return a.convert('L').resize((w,h),Image.Resampling.LANCZOS).point([255 if i>=123 else 0 for i in range(256)],'1')
 
@@ -88,7 +99,8 @@ def destination(nxt):
         put(im,'下',4,15,19,18,RED)
         put(im,'站',4,34,19,18,RED)
         spread(im,nxt,33,16,199,35,RED)
-    else:spread(im,'终点',76,16,98,35,RED)
+    else:
+        for x,ch in zip((68,135),'终点'):put(im,ch,x,16,47,35,RED)
     return im
 
 def fare_width(routes):
@@ -166,9 +178,10 @@ def slogan(pair):
     for x in (20,363):
         for y in range(37,369,10):d.rectangle((x+1,y,x+1,y+1),WHITE)
     for col,phrase in enumerate(pair):
-        step=min(55,345//len(phrase))
+        step=min(55,310//max(map(len,pair)))
+        top=(400-step*len(phrase))//2+(-22 if col==0 else 22)
         for row,c in enumerate(phrase):
-            put(im,c,255-col*172,(400-step*len(phrase))//2+row*step,46,step-6,NAVY)
+            put(im,c,255-col*172,top+row*step,46,step-6,NAVY)
     return [im.crop(box).resize(size,0) for box,size in zip(
         [(0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400)],
         [(67,38),(250,76),(384,68),(384,256)])]
@@ -182,7 +195,7 @@ def coach_panel(card):
             d.rectangle((x,36,x+3,731),RED)
             for y in range(52,720,16):d.rectangle((x+1,y,x+2,y+1),WHITE)
         for x,s in [(158,'促进公交事业发展 改善市民乘车环境'),(70,'讲文明 懂礼貌 爱护公交站务设施')]:
-            top=(768-(len(s)-1)*40-32)//2
+            top=(768-(len(s)-1)*40-32)//2+(-16 if x==158 else 16)
             for j,ch in enumerate(s):
                 if ch!=' ':put(im,ch,x,top+j*40,30,32,BLUE)
     else:
@@ -261,9 +274,13 @@ class Renderer:
                 key=('coach',repr(card))
                 if key not in self.keys:self.keys[key]=[self.store(im) for im in coach_panel(card)]
                 keys.extend(self.keys[key])
-            for card in pair:keys.append(self.store(coach_head(name,card or pair[0])))
+            for card in pair:
+                chosen=card or pair[0]
+                key=('coach_head',name,chosen[0],chosen[1][0],chosen[1][-1]) if chosen else ('coach_head',name)
+                if key not in self.keys:self.keys[key]=self.store(coach_head(name,chosen))
+                keys.append(self.keys[key])
             return keys
-        pairs=random.Random(118).sample(MESSAGES,6)
+        pairs=BLANK_PAIRS
         result=[]
         for j in range(6):
             if j>=len(cards) or not cards[j]:
@@ -318,9 +335,9 @@ def header(name,group,terminal=False):
         a=mask(s).resize((max(1,2*w),max(1,2*h)),Image.Resampling.NEAREST)
         if angle:a=a.rotate(angle,expand=True)
         im.paste(c,(2*(X+x),2*(Y+y),2*(X+x)+a.width,2*(Y+y)+a.height),a)
-    def horizontal(s,x,y,w,h,c):
+    def horizontal(s,x,y,w,h,c,scale=1):
         pitch=w/len(s)
-        width=min(h+1,max(1,int(pitch*.92)))
+        width=min(round((h+1)*scale),max(1,int(pitch*.92)))
         for j,ch in enumerate(s):
             cx=x+(w//2 if len(s)==1 else width//2+round(j*(w-width)/(len(s)-1)))
             if ch=='·':
@@ -353,7 +370,7 @@ def header(name,group,terminal=False):
             col,row=divmod(j,rows)
             text(line,left+6+col*(w//cols),179+row*(96//rows),w//cols-12,96//rows-3,6)
         box(left,280,w,26,15)
-        horizontal('始发站',left+10,284,w-20,18,6)
+        horizontal('始发站',left+10,284,w-20,18,6,1.35)
     for j in range(0 if terminal else 6):
         line=group[j] if j<len(group) else ""
         col,row=divmod(j,3)

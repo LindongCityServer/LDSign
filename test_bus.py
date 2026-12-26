@@ -75,7 +75,21 @@ def verify():
         times=[p.stat().st_mtime_ns for p in sorted(bus.CACHE.glob('*.png'))]
         assert bus.compile_bus(root,log)==1
         assert times==[p.stat().st_mtime_ns for p in sorted(bus.CACHE.glob('*.png'))]
-        assert len(set(MESSAGES))==len(MESSAGES)>=6
+        assert len(set(MESSAGES))==len(MESSAGES)==5
+        from bus_render import BLANK_PAIRS,glyph
+        assert len(BLANK_PAIRS)==6 and set(BLANK_PAIRS)==set(MESSAGES)
+        for face in (BLANK_PAIRS[:3],BLANK_PAIRS[3:]):assert len(set(face))==3
+        for h in range(1,81):
+            _,y,_,bottom=glyph('一',h,h).getbbox()
+            assert abs(y+bottom-h)<=1 and 1<=bottom-y<=max(1,round(h*.2))
+        pool=Renderer(lambda im:im)
+        first=pool.panels('甲',[])
+        second=pool.panels('乙',[])
+        assert all(x is y for x,y in zip(first[:24],second[:24]))
+        assert all(x is y for x,y in zip(first[:4],first[20:24]))
+        coach=pool.panels('甲',[['K1',['甲','乙'],0,True,[]]],True)
+        assert coach[6] is coach[7]
+        pool.close()
         for j,(name,items) in enumerate(a['slots']):
             renderer=Renderer(lambda im:im)
             panels=renderer.panels(name,[[*routes[k][:2],i,start,[]] for k,i,start in items])
