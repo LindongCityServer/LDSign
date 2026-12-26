@@ -127,7 +127,7 @@ const cardinals=['北','西','南','东']
 const english={东:'E',南:'S',西:'W',北:'N'}
 function variant([i,values,c]){
  const [keys,table]=designs[i]
- const choice=[c,...keys.map(k=>values[k])].join('/')
+ const choice=[i==='6'&&c===5?0:c,...keys.map(k=>values[k])].join('/')
  const v=table[choice]
  if(!v)throw Error('当前选项无法组成牌面，请检查设施或车道数。')
  return v
@@ -300,7 +300,7 @@ function panelData(row,body,radius,design){
    }
   }
   band(text,face??0,dx,dy)
-  if((i==='AJ'||i==='7')&&defaults[keys[0]][2])band(text?english[text]:text,0,dx,dy)
+  if((i==='AJ'||i==='AJ2'||i==='7')&&defaults[keys[0]][2])band(text?english[text]:text,0,dx,dy)
  }
  if(glyphs.length>46)throw Error('单实体超出 '+(glyphs.length-46)+' 字符。已修改的区域共用 46 个字符。')
  let high=0
@@ -308,7 +308,7 @@ function panelData(row,body,radius,design){
   q[6+(j>>1)]+=(code%4096)*(j%2?4096:1)
   if(code>=4096)high+=2**j
  })
- const props={body:body+c*64+768+high%16384*1024,radius:radius+Math.floor(high/16384)%524288*32,art:design+Math.floor(high/8589934592)*512}
+ const props={body:body+(c===5?2:c)*64+768+high%16384*1024,radius:radius+Math.floor(high/16384)%524288*32,art:design+Math.floor(high/8589934592)*512}
  return setWords(props,q)
 }
 function glyphSlot(id){
@@ -822,7 +822,7 @@ function edit(p,b,old,done=()=>{}){
   const direction=list('牌面朝向',cardinals,data[3],config)
   const depths=[16,1,2,3,8]
   const radius=list('安装位置',['独立居中','贴细杆','贴方杆','贴粗杆','贴墙'],depths.indexOf(data[4]),config)
-  const ink=(single||Number(i)>=29||i==='4')?list('底色',['国标蓝','国标绿'],data[2],config):()=>data[2]
+  const ink=single?list('底色',['国标蓝','国标绿','白底黑字'],data[2]===5?2:data[2],config):(Number(i)>=29||i==='4')?list('底色',['国标蓝','国标绿'],data[2],config):()=>data[2]
   function read(){
    let off=exitMain(i)?separate:0
    ends.forEach((o,j)=>{if(o.getData())off|=1<<(25+j)})
@@ -839,7 +839,8 @@ function edit(p,b,old,done=()=>{}){
     return [i,v,kind==='G'?3:kind==='S'?4:5,direction(),depths[radius()]]
    }
    if(crossing(i)&&!v.slice(baseDefs.length).some(Boolean))v.length=baseDefs.length
-   const row=[single?(ink()?'37':'6'):i,v,ink(),direction(),depths[radius()]]
+   const color=ink()
+   const row=[single?(color===1?'37':'6'):i,v,single&&color===2?5:color,direction(),depths[radius()]]
    if(off)row.push(off)
    return row
   }
@@ -881,6 +882,10 @@ function edit(p,b,old,done=()=>{}){
    const row=structuredDraft(k)
    function structuredDraft(k){
     if(drafts.has(k)&&!crossing(k))return drafts.get(k)
+    if((i==='AJ'||i==='AJ2')&&(k==='AJ'||k==='AJ2')){
+     const [,values,...rest]=drafts.get(i)
+     return [k,values.slice(),...rest]
+    }
     if(!crossing(k))return seed(k,direction())
     const [,v,c,d,r,off=0]=drafts.get(i),to=menu[k][3].length
     const a=v.slice(0,11)

@@ -47,6 +47,25 @@ for(const i of Object.values(art[0])){
   assert.deepEqual(saved[1],row[1])
  }else assert.deepEqual(saved,row,i+' '+form.caption.getData())
 }
+for(const [index,color,id] of [[2,5,'6'],[2,5,'6'],[1,1,'37'],[0,0,'6']]){
+ edit(player,b,index===2&&saved?.[2]!==5?seed('6',0):saved)
+ form.buttons['安装与配色']()
+ const field=form.fields.find(([k])=>k==='底色')[1]
+ if(saved?.[2]===5)assert.equal(field.getData(),2)
+ field.setData(index)
+ form.buttons['应用到路牌']()
+ assert.equal(saved[2],color)
+ assert.equal(saved[0],id)
+}
+for(const [from,to] of [['AJ','AJ2'],['AJ2','AJ']]){
+ const source=[from,['铁工二街','TIEGONG 2 St.','南'],0,1,3,1<<22]
+ edit(player,b,source)
+ form.buttons['切换款式']()
+ form.buttons[menu[to][1]]()
+ await new Promise(resolve=>setImmediate(resolve))
+ form.buttons['应用到路牌']()
+ assert.deepEqual(saved,[to,...source.slice(1)])
+}
 let checks=0
 for(const i of Object.keys(menu)){
  const row=seed(i,0)

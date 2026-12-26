@@ -42,11 +42,13 @@ def catalog():
             if i in ('LD','1','5'):continue
             slots=[]
             for index,x,y,w,h,inv,*_ in fields:
-                if (i=='7' and index in (1,2)) or (i=='AJ' and index==2):
+                if (i=='7' and index in (1,2)) or (i in ('AJ','AJ2') and index==2):
                     top=(h+1)//2
                     slots.extend([(x,y,w,top,inv),(x,y+top,w,h-top,inv)])
                 else:slots.append((x,y,w,h,inv))
-            slots=expand(slots,sheets[images[0]],layouts[layout][2])
+            grown=expand(slots,sheets[images[0]],layouts[layout][2])
+            # Reserve the arrow gap even for very long bilingual names.
+            slots=[slots[0],(54,39,119,17,0),*slots[2:]] if i=='AJ' else slots if i=='AJ2' else grown
             assert len(slots)<=9
             groups.setdefault(tuple(slots),[]).append(design)
         keys[i]=[axes,ids]
@@ -66,6 +68,10 @@ def fields(pre,plane,word,bits):
             for j,(x,y,w,h,inv) in enumerate(slots[a:a+4],a):
                 assignments+=f'v.mx{j}={x+w/2};v.my{j}={y+h/2};v.mw{j}={w};v.mh{j}={h};v.rev{j}={inv};'
             pre.append('v.multi && ('+cond+') ? {'+assignments+'};')
+    # White single-line signs reuse the blue stencil and the spare brown
+    # ink code on this design. Reverse mode 2 clears to white and writes black.
+    single=catalog()[0]['6'][1]['0'][0]
+    emit(f'v.i=={single} && v.ink==2 ? {{v.rev0=2;}};')
     for j in range(9):
         u=word(j//3*2);v=word(j//3*2+1)
         tag=[bits(u,0,65536),bits(u,16,256)+'+256*'+bits(v,0,256),bits(v,8,65536)][j%3]
@@ -90,15 +96,17 @@ def compose(row,overlay):
     i,values,c=row[:3]
     tables,layouts=catalog()[3:]
     axes,choices=tables[i]
-    key='/'.join([str(c)]+[values[n] for n in axes])
+    white=i=='6' and c==5
+    key='/'.join(['0' if white else str(c)]+[values[n] for n in axes])
     if key not in choices:raise ValueError('Unknown guide variant: '+i)
     layout,hashes,_=choices[key]
     from gb_fit import assets
     overrides=assets()[2]
     with zipfile.ZipFile(Path(__file__).parent/'gb/plates.zip') as z:
-        layers=[Image.open(io.BytesIO(overrides.get(k) or z.read(k+'.png'))).convert('RGBA') for k in hashes]
-    plate=layers[0]
-    for extra in layers[1:]:plate.alpha_composite(extra)
+        layers=[Image.open(io.BytesIO(overrides.get(k) or z.read(k+'.png'))) for k in hashes]
+    if white:layers[0].putpalette(bytes.fromhex('FFFFFF000000'))
+    plate=layers[0].convert('RGBA')
+    for extra in layers[1:]:plate.alpha_composite(extra.convert("RGBA"))
     plate.alpha_composite(overlay)
     alpha=Image.new('L',plate.size)
     pen=ImageDraw.Draw(alpha)

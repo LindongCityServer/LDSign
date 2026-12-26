@@ -86,6 +86,7 @@ def compile_rows(new,live=None):
     # Keep the index and slot addresses. Invalidate only pre-atlas junction faces.
     def face_key(row,data):
         if row[0] in ('1','LD') and len(row)==6 and row[5]&(1<<25):return key(b'junction-end-v2\0'+data)
+        if row[0]=='AJ' and len(row)!=7:return key(b'aj-gap-v1\0'+data)
         if len(row)==7:return key(b'custom-v1\0'+data)
         return key(b'junction-ink-v2\0'+data) if row[0] in ('1','LD') else key(data) if row[0]=='5' else key(b'field-ink-v3\0'+data)
     from functools import lru_cache
@@ -325,6 +326,12 @@ def inject(files,textures):
             paths[name]=path
             raw=z.read(name+'.png')
             files['RP/'+path+'.png']=raw
+    from gb_fit import assets
+    tables,layouts,extra=assets()
+    examples['AJ2']='aj2'
+    for name,raw in extra.items():
+        paths[name]='textures/guide/'+name
+        files['RP/'+paths[name]+'.png']=raw
     # Items share a native block placer. The placed permutation stays at slot 0 until saved.
     cat='BP/item_catalog/crafting_item_catalog.json'
     data=json.loads(files[cat])
@@ -363,11 +370,6 @@ def inject(files,textures):
     for locale in ('zh_CN','en_US'):files[f'RP/texts/{locale}.lang']+=('\n'.join(lang)+'\n').encode()
     put('RP/textures/item_texture.json',dict(resource_pack_name='ldsy',texture_name='atlas.items',texture_data=icons))
     # Compact shared references. No repeated per-position data or per-tick lookup.
-    from gb_fit import assets
-    tables,layouts,extra=assets()
-    for name,raw in extra.items():
-        paths[name]='textures/guide/'+name
-        files['RP/'+paths[name]+'.png']=raw
     arts=[];fields=[]
     for i,(axes,choices) in tables.items():
         entry={}
@@ -414,6 +416,11 @@ def inject(files,textures):
                 for name in meta0:
                     paths[name]='textures/guide/clean'+name
                     files['RP/'+paths[name]+'.png']=z.read(name+'.png')
+    # A black stencil shares the existing layout and field IDs.
+    single=guides['6'][1]['0'][0]
+    layout,(source,)=arts[single]
+    paths['singleblack']=paths[source]
+    arts.append([layout,['singleblack']])
     # Directional buttons use the same arrow outlines as the sign.
     icons=Image.open(ROOT/'gb/marks.png')
     for slot,index in enumerate([1,7,8,1,5,9]):
@@ -429,15 +436,15 @@ def inject(files,textures):
         seen.add(k)
         src=paths[k]
         im=Image.open(io.BytesIO(files['RP/'+src+'.png']))
-        im.putpalette(bytes.fromhex('FFFFFF000000' if k.startswith('roadblack') else '000000FFFFFF'))
+        im.putpalette(bytes.fromhex('FFFFFF000000' if k.startswith('roadblack') or k=='singleblack' else '000000FFFFFF'))
         buf=io.BytesIO();im.save(buf,'PNG',bits=1,transparency=0,optimize=True)
         path='textures/guide/ink'+k
         files['RP/'+path+'.png']=buf.getvalue()
         paths[k]=path
     files['BP/scripts/gb_art.js']=b'export const art='+encode(meta)
-    preview(files,put,geo,png,arts,layouts,paths)
+    preview(files,put,geo,png,arts,layouts,paths,single)
 
-def preview(files,put,geo,png,arts,layouts,paths):
+def preview(files,put,geo,png,arts,layouts,paths,single):
     bp=json.loads(files['BP/entities/label.json'])
     desc=bp['minecraft:entity']['description']
     desc['identifier']='ldsy:gb_preview'
@@ -465,7 +472,40 @@ def preview(files,put,geo,png,arts,layouts,paths):
         model=geo('_'+name,w,h,[dict(name='mount',pivot=[0,0,0]),dict(name=bone,parent='mount',pivot=[0,0,0],cubes=cubes)])
         aliases[name]=model['description']['identifier'];models.append(model)
         return 'Geometry.'+name
-    def control(name,cond,model,tex,arr=None,**kwargs):
+    # Share eight horizontal strips across all slots of a single-page font.
+    strips={}
+    def rows(tex):
+        key=tex.split('.')[1]
+        if key not in strips:
+            atlas=Image.open(io.BytesIO(files['RP/'+pages[key]+'.png']))
+            h=atlas.height//8
+            strips[key]=[]
+            for i in range(8):
+                row=atlas.crop((0,i*h,atlas.width,(i+1)*h))
+                buf=io.BytesIO()
+                row.save(buf,'PNG',bits=1)
+                alias=f'{key}_row{i}'
+                pages[alias]='textures/guide/'+alias
+                files['RP/'+pages[alias]+'.png']=buf.getvalue()
+                strips[key].append('Texture.'+alias)
+        return strips[key]
+    def control(name,cond,model,tex,arr=None,cell=None,**kwargs):
+        # Select the glyph in geometry. RTX can ignore material UV animation
+        # and otherwise project the whole texture page onto each character.
+        if cell is not None:
+            def glyph(t,height=2):
+                uv=dict(uv=[2*(t%8),2*(t//8)],uv_size=[2,height])
+                return add(f'{name}_cell{t}',name,[dict(origin=[-8,-8,0],size=[16,16,.001],uv={'north':uv})])
+            if cell.isdigit():
+                model=glyph(int(cell))
+            elif tex.startswith('Texture.'):
+                arr=dict(textures={'Array.rows':rows(tex)},
+                         geometries={'Array.cells':[glyph(t,16) for t in range(8)]})
+                tex=f'Array.rows[math.mod(math.floor({cell}/8),8)]'
+                model=f'Array.cells[math.mod({cell},8)]'
+            else:
+                arr=dict(arr or {},geometries={'Array.cells':[glyph(t) for t in range(64)]})
+                model=f'Array.cells[math.mod({cell},64)]'
         k='controller.render.ldsy_gb_'+name
         refs.append({k:cond})
         ctrl[k]=dict(geometry=model,materials=[{'*':'Material.default'}],textures=[tex],**kwargs)
@@ -474,14 +514,15 @@ def preview(files,put,geo,png,arts,layouts,paths):
         parts=[dict(origin=[-8,-8,-.0625],size=[w/4,h/4,.001],uv={'north':dict(uv=[0,0],uv_size=[w,h])})]
         add('plate'+str(j),'panel',parts,w,h)
     shell=[dict(origin=[-8,-8,0],size=[16,16,.001],uv=dict(north=dict(uv=[0,0],uv_size=[16,16])))]
+    pre.append(f'v.face=v.multi && v.i=={single} && v.ink==2?{len(arts)-1}:v.i;')
     for j in range(max(len(v) for _,v in arts)):
         indices=[n for n,(_,ks) in enumerate(arts) if len(ks)>j]
         # Segment texture tables to stay below 256 entries per array.
         for lo in range(0,len(arts),128):
             if not any(lo<=n<lo+128 for n in indices):continue
             subset=arts[lo:lo+128]
-            cond=f'v.main && v.i>={lo} && v.i<{lo+len(subset)}'
-            index=f'v.i-{lo}'
+            cond=f'v.main && v.face>={lo} && v.face<{lo+len(subset)}'
+            index=f'v.face-{lo}'
             table=dict(textures={'Array.faces':['Texture.a'+ks[j] if len(ks)>j else 'Texture.blank' for _,ks in subset]})
             if j==0:
                 table['geometries']={'Array.shapes':['Geometry.plate'+str(k) for k,_ in subset]}
@@ -520,12 +561,15 @@ def preview(files,put,geo,png,arts,layouts,paths):
         control('base'+str(j),f'!v.multi && !v.big && v.wh{j}>0 && v.g{j}==0',model,f'Array.bg[v.rev{j}>0?4:v.ink]',
                 dict(textures={'Array.bg':['Texture.bg'+str(k) for k in range(5)]}))
     from gb_words import install
-    install(files,put,pre,add,control,bones,pages,ctrl)
+    install(files,put,pre,add,control,bones,pages)
+    for key in strips:
+        if key.startswith('mask'):
+            del files['RP/'+pages.pop(key)+'.png']
     share_rails(files,pages)
     aliases['default']=aliases['plate0']
     put('RP/models/entity/gb.geo.json',{'format_version':'1.12.0','minecraft:geometry':models})
     put('RP/animations/gb.animation.json',dict(format_version='1.8.0',animations={'animation.ldsy.gb':dict(loop=True,bones=bones)}))
     put('RP/render_controllers/gb.json',dict(format_version='1.10.0',render_controllers=ctrl))
     put('RP/entity/gb.entity.json',{'format_version':'1.10.0','minecraft:client_entity':{'description':dict(identifier=desc['identifier'],
-        materials=dict(default='entity_alphatest',letters='ldsy_guide_uv'),textures=pages,geometry=aliases,render_controllers=refs,animations=dict(layout='animation.ldsy.gb'),
+        materials=dict(default='entity_alphatest'),textures=pages,geometry=aliases,render_controllers=refs,animations=dict(layout='animation.ldsy.gb'),
         scripts=dict(pre_animation=pre,animate=['layout']))}})

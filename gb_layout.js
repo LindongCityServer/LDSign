@@ -6,7 +6,7 @@ export function compass(i,j,d){
  return ['北','西','南','东'][(d+2)%4]
 }
 export function autoField(i,j){
- return (crossing(i)&&j===4)||(i==='7'&&(j===1||j===2))||(i==='AJ'&&j===2)
+ return (crossing(i)&&j===4)||(i==='7'&&(j===1||j===2))||((i==='AJ'||i==='AJ2')&&j===2)
 }
 export const more=[['直行远端',''],['远端英文',''],['远端距离',''],['相交道路二',''],['直行距离',''],['左行距离',''],['右行距离','']]
 export function defsFor(i,defs){return crossing(i)?defs.concat(more):defs}
@@ -98,7 +98,7 @@ export function junction(i,v,off=0){
 export function shifts(i,fields,off){
  const result={}
  if(!off)return result
- const groups=i==='AJ'?[[0,1]]:['8','38','39','40'].includes(i)?[[0,2,4],[1,3,5],[6,7,8]]:
+ const groups=(i==='AJ'||i==='AJ2')?[[0,1]]:['8','38','39','40'].includes(i)?[[0,2,4],[1,3,5],[6,7,8]]:
  ['32','4','29','30','31'].includes(i)?[fields.filter(f=>f[6]===0).map(f=>f[0])]:[]
  for(const group of groups){
   const a=group.map(n=>fields.find(v=>v[0]===n)).filter(Boolean)

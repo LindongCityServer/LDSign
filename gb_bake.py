@@ -163,6 +163,7 @@ def bake():
         atlasmarks.putpalette(bytes.fromhex('000000FFFFFF'))
         atlasmarks.save(D/'marks.png','PNG',bits=1,transparency=0)
         for i in MENU:
+            if i=='AJ2':continue  # gb_fit derives the tall face from AJ after baking.
             table={};atlas[i]=[axes.get(i,[]),table]
             for row,choice in variants(i):
                 im,info=render.scene(row)
@@ -187,7 +188,7 @@ def bake():
             clean[name0]=[]
             for layer in split(im,0):
                 name=key(layer);files[name]=layer;clean[name0].append(name)
-    assert set(examples)==set(MENU)
+    assert set(examples)==set(MENU)-{'AJ2'}
     with zipfile.ZipFile(D/'plates.zip','w',zipfile.ZIP_DEFLATED) as z:
         for i,hashes in clean.items():z.writestr('clean'+i+'.json',json.dumps(hashes))
         z.writestr('designs.json',json.dumps([atlas,models,examples],ensure_ascii=False,separators=(',',':')))

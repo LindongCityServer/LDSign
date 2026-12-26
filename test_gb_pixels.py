@@ -76,6 +76,9 @@ for i in MENU:
     old=row[2];row[2]=0 if i=='F' else 1
     rows.append(row+[(1<<29) if i.isdigit() and 42<=int(i)<=51 else 0,[0,0,'G15','','','',0,'','',old,0,'Lindong Rd.']])
     rows.append(row+[(1<<29) if i.isdigit() and 42<=int(i)<=51 else 0,[2,0,'S17','汕头 深圳','西','东',9,'入口','500 m',old,0,'Shantou Shenzhen']])
+rows.extend(['6',[text],5,0,1] for text in ('建业街','临东路','A123','临东路 123','东'*32))
+rows.extend(['AJ',['骆家堡路','LUOJIAPU ROAD',d],0,0,1] for d in '东西南北')
+rows.extend(['AJ2',['铁工二街','TIEGONG 2 St.',d],0,0,1,mask] for d in '东西南北' for mask in (0,1,2,4))
 def check_bounds(z,art,get):
     from gb_fields import catalog
     _,_,_,tables,layouts=catalog()
@@ -85,7 +88,7 @@ def check_bounds(z,art,get):
         desc=json.loads(z.read('BP/blocks/panel'+str(batch)+'.json'))['minecraft:block']
         ids=[desc['components']['minecraft:geometry']]+[p['components']['minecraft:geometry'] for p in desc['permutations'] if 'minecraft:geometry' in p['components']]
         model.extend(profiles[k] for k in ids)
-    assert len(model)==28
+    assert len(model)==29
     m=art[5]
     def bounds(parts,w,h):
         factor=min(1,120/max(w,h)) if w*h<=3*4096 else 1
@@ -148,11 +151,20 @@ with ZipFile('dist/LDSign-Glyphs.mcaddon') as z,browser() as render:
         tex=ctl['textures'][0]
         if tex.startswith('Array.'):tex=json.dumps(next(iter(ctl['arrays']['textures'].values())))+'['+tex.split('[',1)[1]
         else:tex=json.dumps(tex)
-        uv=geos[desc['geometry'][key]]
-        if 'uv_anim' in ctl:
-            assert ctl['uv_anim']['scale']==[.125,.125]
-            crop=ctl['uv_anim']['offset']+['.125','.125']
-        else:crop=[str(t/16) for t in uv['uv']+uv['uv_size']]
+        assert 'uv_anim' not in ctl and ctl['materials']==[{'*':'Material.default'}]
+        def face(ref):return geos[desc['geometry'][ref.split('.')[1]]]
+        model=ctl['geometry']
+        if model.startswith('Array.cells['):
+            cells=ctl['arrays']['geometries']['Array.cells']
+            assert len(cells) in (8,64)
+            height=16 if len(cells)==8 else 2
+            for j,ref in enumerate(cells):
+                assert face(ref)==dict(uv=[2*(j%8),2*(j//8)],uv_size=[2,height])
+            index=model[len('Array.cells['):-1]
+            crop=[f'({index})/8','0','.125','1'] if height==16 else [f'math.mod({index},8)/8',f'math.floor(({index})/8)/8','.125','.125']
+        else:
+            uv=face(model)
+            crop=[str(t/16) for t in uv['uv']+uv['uv_size']]
         col=ctl.get('overlay_color',{})
         tint='('+col['a']+')?['+','.join(str(col[k]) for k in 'rgb')+'].map(c=>Math.round(c*255)):null' if col else 'null'
         args=[tex]+crop+plane['position'][:2]+plane['scale'][:2]+[tint]
@@ -206,6 +218,13 @@ with ZipFile('dist/LDSign-Glyphs.mcaddon') as z,browser() as render:
                 assert all(side.getpixel((x+k,150))==(3,76,165) for k in range(8,14))
                 assert any(side.getpixel((x+k,150))==(255,255,255) for k in range(14,19))
                 assert any(side.getpixel((x+k,143))==(255,255,255) for k in range(19,34))
+        if row[0]=='AJ2' and row[1][0]=='铁工二街':
+            assert live.size==(192,128)
+            assert live.crop((58,10,68,118)).getcolors()==[(1080,(3,76,165))]
+        if row[0]=='AJ' and row[1][0]=='骆家堡路':
+            assert live.crop((45,9,54,56)).getcolors()==[(423,(3,76,165))]
+        if row[0]=='6' and row[2]==5:
+            assert len(layers)==1 and {rgb for _,rgb in live.getcolors()}=={(0,0,0),(255,255,255)}
         diff=ImageChops.difference(live,frozen.convert('RGB'))
         if diff.getbbox():print('FAIL',row,diff.getbbox(),flush=True)
         assert diff.getbbox() is None,(row,diff.getbbox(),sum(n for n,v in diff.getcolors(65536) if v!=(0,0,0)))

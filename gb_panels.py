@@ -99,6 +99,9 @@ def carriers(put,geo,material,textures,files,pack,colors):
     rect(20,2,0,0,64,64)
     rect(24,0,0,7,64,56)
     for n in [4,5]:profiles[n]=(profiles[n][0],30,12.75,1.625,15)
+    # Append without renumbering existing block states. Share the blue silhouette.
+    blue=patterns['3×1/0'][0][2]
+    patterns['3×1/5']=[[0,0,add(5,*profiles[blue][1:])]]
     def register(parts):
         if parts not in pool:pool.append(parts)
         return pool.index(parts)

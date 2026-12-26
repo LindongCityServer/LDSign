@@ -60,11 +60,18 @@ def assets():
                 layout,images,boxes=entry
                 w,h,boards=originals[layout]
                 new=[fitted(i,w,h,v) for v in boards]
-                if new==boards:continue
+                if new==boards and i!='AJ':continue
+                if i=='AJ':
+                    # Move the compass with its arrow, keeping both road-name lines fixed.
+                    boxes[2][1]-=9
                 # Preserve immutable masters, including reused colour masks.
                 adjusted=[]
                 for name in images:
                     im=Image.open(io.BytesIO(z.read(name+'.png')))
+                    if i=='AJ':
+                        arrow=im.crop((27,14,54,50))
+                        im.paste(0,(27,14,54,50))
+                        im.paste(arrow,(18,14))
                     for before,after in zip(boards,new):
                         if before!=after:extend(im,i,before,after)
                     buf=io.BytesIO()
@@ -77,5 +84,29 @@ def assets():
                 if item not in layouts:layouts.append(item)
                 entry[0]=layouts.index(item)
                 entry[1]=adjusted
+        # Taller bilingual face has its own frame and arrow. Reuse just the
+        # default ink from the original master. Edited fields use live glyphs.
+        from PIL import ImageDraw
+        src=Image.open(io.BytesIO(extra[tables['AJ'][1]['0'][1][0]]))
+        face=Image.new('P',(192,128))
+        face.putpalette(src.getpalette())
+        pen=ImageDraw.Draw(face)
+        pen.rounded_rectangle((2,2,189,125),radius=9,outline=1,width=3)
+        pen.polygon([(34,23),(57,49),(57,68),(46,57),(46,103),
+                     (22,103),(22,57),(11,68),(11,49)],fill=1)
+        fields=[[0,68,24,112,42,0],[1,68,78,112,25,0],[2,24,46,21,54,1]]
+        for (_,x,y,w,h,_),box in zip(fields,[(54,9,174,37),(55,39,172,56),(25,20,37,49)]):
+            crop=src.crop(box)
+            if x==68:
+                crop=crop.crop(crop.getbbox())
+                scale=min(w/crop.width,h/crop.height)
+                size=(round(crop.width*scale),round(crop.height*scale))
+            else:size=(w,h)
+            face.paste(crop.resize(size,Image.Resampling.NEAREST),(x+(w-size[0])//2,y+(h-size[1])//2))
+        buf=io.BytesIO()
+        face.save(buf,'PNG',bits=1,optimize=True)
+        extra['aj2']=buf.getvalue()
+        tables['AJ2']=[[],{'0':[len(layouts),['aj2'],fields]}]
+        layouts.append([192,128,[[0,0,192,128,10]]])
         return tables,layouts,extra
 

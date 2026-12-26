@@ -1,12 +1,11 @@
 """Compile the same bands used by the offline canvas into client expressions."""
 import re
 from pathlib import Path
-def install(files,put,pre,add,control,bones,pages,ctrl):
+def install(files,put,pre,add,control,bones,pages):
     root=Path(__file__).parent
     for name in ['heading','defaults','abc','marks']:
         files['RP/textures/guide/'+name+'.png']=(root/'gb'/(name+'.png')).read_bytes()
         pages[name]='textures/guide/'+name
-    put('RP/materials/entity.material',{'materials':{'version':'1.0.0','ldsy_guide_uv:entity_alphatest':{'+defines':['USE_UV_ANIM']}}})
     # Address the 29 payload words through the same properties as the legacy preview.
     def word(n):return "q.property('ldsy:"+(['xy','wh','p'][n%3]+str(n//3) if n<27 else 'word'+str(n-27))+"')"
     def bits(s,k,base):return f'math.mod(math.floor({s}/{2**k}),{base})'
@@ -22,7 +21,7 @@ def install(files,put,pre,add,control,bones,pages,ctrl):
         return re.sub(r'\b[a-z][a-z0-9]*\b',lambda m:('math.' if m[0] in ('max','min') else 'v.')+m[0],s)
     def plane(name,x,y,w,h,z,cond,tex,uv=None,arr=None,black=None,uvsize=(0,0,16,16)):
         a,b,c,d=uvsize
-        model=add(name,name,[dict(origin=[-8,-8,0],size=[16,16,.001],uv=dict(north=dict(uv=[a,b],uv_size=[c,d])))])
+        model=None if uv else add(name,name,[dict(origin=[-8,-8,0],size=[16,16,.001],uv=dict(north=dict(uv=[a,b],uv_size=[c,d])))])
         # Pixel edges on the 64 px/block grid, including odd-sized cells.
         def snap(center,size):
             span=size if name.startswith(('lat','han')) else f'math.max(1,math.floor(({size})+0.5))'
@@ -39,11 +38,8 @@ def install(files,put,pre,add,control,bones,pages,ctrl):
             opts={k:f'{ink}==1?(v.ink==0?{a/255:.7f}:(v.ink==1?{b/255:.7f}:{c/255:.7f})):0' for k,(a,b,c) in zip('rgb',colors)}
             options['overlay_color']=dict(**opts,a=ink+'>0')
         elif black:options['overlay_color']=dict(r=0,g=0,b=0,a=black)
-        if uv:
-            options['uv_anim']=dict(offset=[f'math.mod({uv},8)/8',f'math.mod(math.floor({uv}/8),8)/8'],scale=[.125,.125])
         mode='v.flex' if name.startswith(('frame','badge')) else '(v.big || v.flex)' if name.startswith('lat') and int(name[3:])<32 else '(v.multi && !v.flex)' if name.startswith('wipe') else '(v.multi || v.big)' if name.startswith('han') and int(name[3:])<46 else 'v.big'
-        control(name,mode+' && ('+cond+')',model,tex,arr,**options)
-        if uv:ctrl['controller.render.ldsy_gb_'+name]['materials']=[{'*':'Material.letters'}]
+        control(name,mode+' && ('+cond+')',model,tex,arr,cell=uv,**options)
     from gb_fields import fields
     pre.append('v.flex=v.multi && v.i>=510;')
     fields(pre,plane,word,bits)
@@ -140,13 +136,12 @@ def raster_script():
     root=Path(__file__).parent
     src=(root/'gb.js').read_text('utf8')
     def take(start,end):return src[src.index(start):src.index(end,src.index(start))]
-    pre=[];bones={};control={};draw=[];uv={}
+    pre=[];bones={};draw=[];uv={}
     def add(name,bone,cubes):
         face=cubes[0]['uv']['north']
         uv[name]=[*face['uv'],*face['uv_size']]
         return name
     def capture(name,cond,model,tex,arr=None,**options):
-        control['controller.render.ldsy_gb_'+name]={}
         x,y,_=bones[name]['position']
         w,h,_=bones[name]['scale']
         black=options.get('overlay_color',{}).get('a','0')
@@ -155,13 +150,11 @@ def raster_script():
             draw.append(f"if({cond})wipe(v.mx{j},v.my{j},v.mw{j},v.mh{j},v.rev{j});")
             return
         if name.startswith('han') and int(name[3:])<46:black='v.color'+name[3:]
-        if arr:atlas="'han'"
+        if arr and 'textures' in arr:atlas="'han'"
         else:atlas=repr(tex.split('.')[1])
-        cell='v.'+name.replace('sym','ic') if 'uv_anim' in options else '0'
-        if name.startswith('badge'):cell='v.fi'+name[5]
-        if name.startswith('unit'):cell='37' if name[4]=='k' else '39'
-        draw.append(f'if({cond})put({atlas},{cell},{uv[name]},{x},{y},{w},{h},{black});')
-    install({},lambda *args:None,pre,add,capture,bones,{},control)
+        cell=options.get('cell') or '0'
+        draw.append(f'if({cond})put({atlas},{cell},{uv.get(name,[])},{x},{y},{w},{h},{black});')
+    install({},lambda *args:None,pre,add,capture,bones,{})
     images={k:base64.b64encode((root/'gb'/(k+'.png')).read_bytes()).decode()
             for k in ['abc','defaults','marks','heading','letters','more']}
     from gb_custom import sprites
@@ -191,7 +184,7 @@ def raster_script():
   await ready
   const math={min:Math.min,max:Math.max,floor:Math.floor,mod:(a,b)=>a%b}
   const q={property:key=>packed[key.slice(5)]}
-  const v={big:!multi,multi,i:idx,ink:c,w:cols,h:rows,end8:0}
+  const v={big:!multi,multi,i:idx,ink:i==='6'&&c===5?2:c,w:cols,h:rows,end8:0}
   const canvas=document.createElement('canvas')
   canvas.width=64*cols;canvas.height=64*rows
   const ctx=canvas.getContext('2d',{willReadFrequently:true})

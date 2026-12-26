@@ -16,7 +16,7 @@ def validate(row):
     i,vals,c,d,r=row[:5]
     if not (isinstance(vals,list) and (len(vals)==len(MENU[i][3]) or i=='5' and len(vals)==2 and vals[1] in ('S','X','Y') or i in ('1','LD') and len(vals)==len(MENU[i][3])+7) and all(type(s)==str and len(s)<=32 and not any(ord(x)<32 for x in s) for s in vals)
             and all(type(x)==int for x in (c,d,r)) and d in range(4) and r in (1,2,3,8,16)
-            and c in (([0,1,2] if i in ('旅1','旅2','T') else [0,1]) if len(row)==7 else [0,1] if i=="4" or i.isdigit() and int(i)>=29 else [4 if vals[1]=='S' else 5] if i=='5' and len(vals)==2 else [example(i)[2]])):raise ValueError('invalid guide sign')
+            and c in (([0,1,2] if i in ('旅1','旅2','T') else [0,1]) if len(row)==7 else [0,5] if i=="6" else [0,1] if i=="4" or i.isdigit() and int(i)>=29 else [4 if vals[1]=='S' else 5] if i=='5' and len(vals)==2 else [example(i)[2]])):raise ValueError('invalid guide sign')
     if len(row)>7 or len(row)>=6 and (type(row[5])!=int or not 0<=row[5]<2**30):raise ValueError('bad visibility')
     if len(row)==7:
         a=row[6]
