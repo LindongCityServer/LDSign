@@ -51,7 +51,7 @@ def glyph(s,w,h):
 def put(im,s,x,y,w,h,c):
     if s and w>0 and h>0:im.paste(c,(x,y,x+w,y+h),glyph(s,w,h))
 
-def spread(im,s,x,y,w,h,c):
+def spread(im,s,x,y,w,h,c,*,card=False,aa=False):
     groups=re.findall(r'\d+|.',s)
     if not groups:return
     units=[len(t)*.6 if t.isdigit() else 1 for t in groups]
@@ -64,6 +64,9 @@ def spread(im,s,x,y,w,h,c):
             r=max(1,h//9)
             cx,cy=round(x+width/2),y+h//2
             ImageDraw.Draw(im).ellipse((cx-r,cy-r,cx+r,cy+r),c)
+        elif card:
+            pad=1 if h in (17,35) and width>3 else 0
+            card_text(im,t,round(x)+pad,y,width-2*pad,h,c,aa)
         else:put(im,t,round(x),y,width,h,c)
         x+=size*u+gap
 
@@ -78,29 +81,98 @@ def price(raw):
         return whole+frac
     return '票价'+re.sub(r'(?<![\d.])(\d{1,4})(?:\.(\d{1,2}))?(?:元|$)',amount,str(raw)) if raw!='' and raw is not None else ''
 
+def card_fonts():
+    medium=Path(os.environ.get('LDSIGN_MEDIUM',font_path().with_name('HARMONYOS_SANS_SC_MEDIUM.TTF')))
+    digits=Path(os.environ.get('LDSIGN_DIGITS',Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts/arialbd.ttf'))
+    return (medium if medium.is_file() else font_path(),digits if digits.is_file() else font_path())
+
+@lru_cache(2)
+def card_font(numeric):
+    return ImageFont.truetype(str(card_fonts()[numeric]),96)
+
+@lru_cache(2048)
+def card_mask(s,w,h,numeric):
+    f=card_font(numeric)
+    x,y,r,b=f.getbbox(s)
+    a=Image.new('L',(max(1,r-x),max(1,b-y)))
+    ImageDraw.Draw(a).text((-x,-y),s,font=f,fill=255)
+    if not a.getbbox():return None
+    return a.crop(a.getbbox()).resize((w,h),Image.Resampling.LANCZOS)
+
+def card_canvas(w,h):
+    im=canvas(w,h)
+    im.putpalette(bytes(v for rgb in [(0,0,0),(245,244,236),(172,21,28),(16,51,128),
+        (0,107,71),(255,255,255),(8,28,56),(48,49,52)] for v in rgb))
+    return im
+
+def card_text(im,s,x,y,w,h,c,aa=False,numeric=False):
+    if not s or min(w,h)<=0:return
+    if s=='一':
+        thick=max(1,round(h/9))
+        y+=(h-thick)//2
+        h=thick
+    a=card_mask(s,w,h,numeric)
+    if a is None:return
+    if not aa:
+        im.paste(c,(x,y,x+w,y+h),a.point(lambda i:255 if i>=(113 if h<=13 else 118) else 0))
+        return
+    # Two opaque intermediate colours, shared by all glyphs on this tile.
+    bg=im.getpixel((x,y))
+    pal=im.getpalette()
+    colors=[pal[j:j+3] for j in range(0,len(pal),3)]
+    ids=[bg]
+    for k in (1,2):
+        rgb=[round((a*(3-k)+b*k)/3) for a,b in zip(colors[bg],colors[c])]
+        if rgb not in colors:
+            colors.append(rgb)
+            pal.extend(rgb)
+        ids.append(colors.index(rgb))
+    im.putpalette(pal)
+    ids.append(c)
+    lut=bytes(ids[round((i/255)**.95*3)] for i in range(256))
+    im.paste(Image.frombytes('P',(w,h),a.tobytes().translate(lut)),(x,y))
+
+def digits(im,s,x,y,w,h,route=False):
+    if not re.fullmatch(r'[0-9:—]+',s):
+        return card_text(im,s,x,y,w,h,WHITE,aa=route)
+    parts=[1 if ch.isdigit() else .47 if ch==':' else 1.18 for ch in s]
+    scale=w/sum(parts)
+    left=0
+    d=ImageDraw.Draw(im)
+    for ch,p in zip(s,parts):
+        a=round(left*scale)
+        left+=p
+        b=round(left*scale)
+        if ch=='—':d.rectangle((x+a+1,y+h//2-1,x+b-2,y+h//2),WHITE)
+        elif ch==':':
+            for t in (4,10):d.rectangle((x+a+1,y+t,x+a+2,y+t+1),WHITE)
+        else:
+            pad=(3 if ch=='1' else 2) if route else 1
+            card_text(im,ch,x+a+pad,y,b-a-2*pad,h,WHITE,aa=route,numeric=True)
+
 def number(line):
     label=line.removesuffix("路")
     scale=1 if label.isdigit() and len(label)<=4 else 2
     # Each module maps to integer pixels on the 384 x 400 card.
-    im=canvas(67*scale,38*scale)
+    im=card_canvas(67*scale,38*scale)
     d=ImageDraw.Draw(im)
     d.rectangle((5*scale,5*scale,im.width-1,6*scale-1),EDGE)
     d.rectangle((5*scale,5*scale,6*scale-1,im.height-1),EDGE)
     d.rectangle((9*scale,7*scale,66*scale-1,im.height-1),BLUE)
-    put(im,label,11*scale,9*scale,53*scale,27*scale,WHITE)
+    digits(im,label,11*scale,9*scale,53*scale,27*scale,True)
     return im
 
 def destination(nxt):
-    im=canvas(250,76)
+    im=card_canvas(250,76)
     d=ImageDraw.Draw(im)
     d.rectangle((0,10,239,11),EDGE)
     d.rectangle((238,10,239,75),EDGE)
     if nxt:
-        put(im,'下',4,15,19,18,RED)
-        put(im,'站',4,34,19,18,RED)
-        spread(im,nxt,33,16,199,35,RED)
+        card_text(im,'下',4,15,19,18,RED)
+        card_text(im,'站',4,34,19,18,RED)
+        spread(im,nxt,33,16,199,35,RED,card=True,aa=True)
     else:
-        for x,ch in zip((68,135),'终点'):put(im,ch,x,16,47,35,RED)
+        for x,ch in zip((68,135),'终点'):card_text(im,ch,x,16,47,35,RED,aa=True)
     return im
 
 def fare_width(routes):
@@ -108,48 +180,48 @@ def fare_width(routes):
     return min(114,16*longest) or 114
 
 def service(a,b,times,hours,fare,width=114):
-    im=canvas(384,68)
+    im=card_canvas(384,68)
     d=ImageDraw.Draw(im)
     for x in (10,372):d.rectangle((x,0,x+1,67),EDGE)
     label=price(fare)
     rows=[label] if len(label)<=8 else [label[:(len(label)+1)//2],label[(len(label)+1)//2:]]
     for i,row in enumerate(rows):
-        spread(im,row,75-width//2,(5 if len(rows)==1 else 3+i*11),width,14 if len(rows)==1 else 10,NAVY)
+        spread(im,row,75-width//2,(5 if len(rows)==1 else 3+i*11),width,14 if len(rows)==1 else 10,NAVY,card=True)
     size=min(17,209//max(1,len(a)+len(b)))
     left=round(209*len(a)/(len(a)+len(b)))
     y=12-size//2
-    spread(im,a,139,y,left,size,NAVY)
-    spread(im,b,158+left,y,209-left,size,NAVY)
+    spread(im,a,139,y,left,size,NAVY,card=True)
+    spread(im,b,158+left,y,209-left,size,NAVY,card=True)
     x=141+left
     d.rectangle((x,11,x+9,13),RED)
     d.polygon([(x+9,7),(x+15,12),(x+9,17)],RED)
     d.rectangle((17,25,367,64),GREEN)
-    put(im,'首末车时间：',21,32,118,26,WHITE)
+    card_text(im,'首末车时间：',21,32,118,26,WHITE)
     def fmt(s):return re.sub(r'\b0(\d):',r'\1:',s.replace('-','—'))
     if any(t and t!='—' for t in times) or not hours:
         for i,s in enumerate((a,b)):
             y=28+i*18
-            spread(im,s,145,y,99,15,WHITE)
+            spread(im,s,145,y,99,15,WHITE,card=True)
             t=times[i] if i<len(times) else ''
-            if t and t!='—':put(im,fmt(t),252,y,109,15,WHITE)
+            if t and t!='—':digits(im,fmt(t),252,y,109,15)
             else:d.rectangle((295,y+7,318,y+8),WHITE)
     else:
-        put(im,'全线',157,36,47,17,WHITE)
-        put(im,fmt(hours),217,36,139,17,WHITE)
+        card_text(im,'全线',157,36,47,17,WHITE)
+        digits(im,fmt(hours),217,36,139,17)
     return im
 
 def station_box(i,total):
     rows=(total+1)//2
     col,row=divmod(i,rows)
     # Equal 9px gutters on both sides, common baselines for both columns.
-    height=max(1,min(14,235//rows-2))
+    height=max(1,min(14,235//rows-1))
     gap=(237-height*rows)/(rows+1)
-    y=8+round(gap+row*(height+gap))
+    y=9+row*13 if rows==18 else 8+round(gap+row*(height+gap))
     x=34+col*176
     return x,y,x+150,y+height
 
 def stops(seq):
-    im=canvas(394,262)
+    im=card_canvas(394,262)
     d=ImageDraw.Draw(im)
     for x in (10,382):d.rectangle((x,0,x+1,251),EDGE)
     d.rectangle((10,250,383,251),EDGE)
@@ -159,7 +231,7 @@ def stops(seq):
     for x in (193,199):d.rectangle((x,8,x+1,244),RED)
     for i,s in enumerate(seq):
         x,y,r,b=station_box(i,len(seq))
-        spread(im,s,x,y,r-x,b-y,NAVY)
+        spread(im,s,x,y,r-x,b-y,NAVY,card=True)
     return im
 
 def marked(base,i,total):
@@ -317,6 +389,8 @@ class Renderer:
     def close(self):
         self.keys.clear()
         self.base.cache_clear()
+        card_mask.cache_clear()
+        card_font.cache_clear()
         glyph.cache_clear()
         mask.cache_clear()
         font.cache_clear()

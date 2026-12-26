@@ -175,9 +175,9 @@ def compile_bus(server,log,world=None):
         for slot,row in replaced:
             if row not in slots:refs.add(slot)
             else:refs.add(slots.index(row))
-    from bus_render import Renderer,font_path,fare_width
+    from bus_render import Renderer,font_path,fare_width,card_fonts
     digest=hashlib.sha256(b'regions-b-v1')
-    for p in [ROOT/'bus_render.py',ROOT/'bus/buspai_01.png',ROOT/'glyphs.json',font_path()]:
+    for p in [ROOT/'bus_render.py',ROOT/'bus/buspai_01.png',ROOT/'glyphs.json',font_path(),*card_fonts()]:
         digest.update(p.read_bytes())
     hashes=[]
     dual=[]

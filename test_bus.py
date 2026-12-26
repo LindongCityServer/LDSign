@@ -5,6 +5,24 @@ from PIL import Image
 import bus
 from bus_render import Renderer,MESSAGES,service,price,stops,marked,station_box
 
+def verify_card_text():
+    from bus_render import number,destination
+    route=number('214路')
+    nxt=destination('金阳大街临北路')
+    assert route.size==(67,38) and nxt.size==(250,76)
+    assert len(route.getcolors())==6 and len(nxt.getcolors())==5
+    assert max(nxt.crop((0,0,33,76)).tobytes())<8
+    assert max(nxt.crop((33,0,233,76)).tobytes())==9
+    info=service('机场高速口','北站北广场',['05:30-22:00','05:45-21:52'],'','2元')
+    assert info.size==(384,68) and max(info.tobytes())<8
+    seq=['人杰湖公园']*35
+    base=stops(seq)
+    assert base.size==(394,262) and max(base.tobytes())<8
+    for i in (0,17,18,34):
+        x,y,u,v=station_box(i,35)
+        assert v-y==12 and u-x==150
+        assert 2 in marked(base,i,35).crop((x,y,u,v)).tobytes()
+
 def verify_fares():
     line=dict(name='146路',stations=['甲','乙'],times=['05:30-22:30','05:45-22:45'],
               firstLastBus={'first':'05:30','last':'22:45'},fare='1.5元')
@@ -30,7 +48,7 @@ def verify_fares():
             x,y,u,v=station_box(i+rows,size)
             assert (t,b)==(y,v) and l-25==193-r==x-201==369-u==9
             assert 8<=y<v<=245
-            if i:assert station_box(i-1,size)[3]+2<=t
+            if i:assert station_box(i-1,size)[3]+1<=t
     seq=['甲乙']*17
     base=stops(seq)
     assert base.crop(station_box(8,17)).getcolors()!=[(150*14,1)]
@@ -40,6 +58,7 @@ def verify_fares():
     assert base.getpixel((21,36))==2
 
 def verify():
+    verify_card_text()
     verify_fares()
     from bus_render import EDGE,NAVY,fare_width,slogan
     assert fare_width({'a':[None]*4+['2元'],'b':[None]*4+['25元']})==96
