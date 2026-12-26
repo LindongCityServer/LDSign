@@ -231,7 +231,7 @@ def departures(a,b,times,hours):
 def caption_font():
     return ImageFont.truetype(str(card_fonts()[2]),10)
 
-def caption(im,text,center,y,width,*,right=None,left=None):
+def caption(im,text,center,y,width,*,right=None,left=None,ink=NAVY):
     if not text:return
     # Rasterize at native size. Keep six opaque coverage levels on paper.
     font=caption_font()
@@ -250,12 +250,12 @@ def caption(im,text,center,y,width,*,right=None,left=None):
     pal=im.getpalette()
     ids=[PAPER]
     for k in range(1,5):
-        rgb=[round((pal[PAPER*3+j]*(5-k)+pal[NAVY*3+j]*k)/5) for j in range(3)]
+        rgb=[round((pal[PAPER*3+j]*(5-k)+pal[ink*3+j]*k)/5) for j in range(3)]
         idx=next((i for i in range(0,len(pal),3) if pal[i:i+3]==rgb),len(pal))
         if idx==len(pal):pal.extend(rgb)
         ids.append(idx//3)
     im.putpalette(pal)
-    ids.append(NAVY)
+    ids.append(ink)
     pixels=mask.tobytes().translate(bytes(ids[round(v/51)] for v in range(256)))
     tile=Image.frombytes('P',mask.size,pixels)
     if right is None and left is None:
@@ -266,20 +266,23 @@ def caption(im,text,center,y,width,*,right=None,left=None):
             start=left if left is not None else right-bounds[2]+bounds[0]
             im.paste(tile.crop(bounds),(start,y+bounds[1]))
 
+TIME_LABEL='首末车时间：'
+
 def service(a,b,times,hours,fare,width=114):
     im=card_canvas(384,68)
     d=ImageDraw.Draw(im)
     for x in (10,372):d.rectangle((x,0,x+1,67),EDGE)
     label=price(fare)
     rows=[label] if len(label)<=8 else [label[:(len(label)+1)//2],label[(len(label)+1)//2:]]
+    top=19 if len(rows)==1 else 23
     for i,row in enumerate(rows):
         span=min(width,14*len(row))
-        caption(im,row,75,7 if len(rows)==1 else 1+i*11,span)
-    caption(im,'服务热线：12345',None,7,136,right=368)
-    d.rectangle((17,25,367,64),GREEN)
-    card_text(im,'首末班车时间：',22,35,126,19,WHITE)
+        caption(im,row,75,4 if len(rows)==1 else i*11,span)
+    caption(im,'服务热线：12345',None,(top-11)//2,136,right=368)
+    d.rectangle((17,top,367,top+39),GREEN)
+    card_text(im,TIME_LABEL,28,top+7,114,26,WHITE)
     for i,(name,first,last) in enumerate(departures(a,b,times,hours)):
-        y=28+i*18
+        y=top+3+i*18
         spread(im,name,154,y,94,15,WHITE,card=True)
         digits(im,time_range(first,last),254,y,107,15)
     return im
@@ -296,7 +299,7 @@ def station_box(i,total):
     gap=(237-height*rows)/(rows+1)
     y=9+row*13 if rows==18 else 8+round(gap+row*(height+gap))
     x=34+col*176
-    return x,y,x+150,y+height
+    return x,y-6,x+150,y+height-6
 
 DOT_ROWS=tuple(y for y in range(39,219,10) if y not in (119,129,139))
 
@@ -306,10 +309,10 @@ def stops(seq):
     for x in (10,382):d.rectangle((x,0,x+1,251),EDGE)
     d.rectangle((10,250,383,251),EDGE)
     for x in (20,369):
-        d.rectangle((x,8,x+4,244),RED)
+        d.rectangle((x,2,x+4,238),RED)
         for y in DOT_ROWS:
-            d.ellipse((x+1,y,x+3,y+2),PAPER)
-    for x in (193,199):d.rectangle((x,8,x+1,244),RED)
+            d.ellipse((x+1,y-6,x+3,y-4),PAPER)
+    for x in (193,199):d.rectangle((x,2,x+1,238),RED)
     for i,s in enumerate(seq):
         x,y,r,b=station_box(i,len(seq))
         spread(im,s,x,y,r-x,b-y,NAVY,card=True,station=True)
@@ -371,21 +374,21 @@ def coach_panel(card):
         spread(im,b,142,47,98,25,BLUE)
         d.polygon([(117,58),(131,58),(131,54),(140,60),(131,66),(131,62),(117,62)],RED)
         d.rectangle((12,94,243,166),GREEN)
-        card_text(im,'首末班车时间：',17,124,84,13,WHITE)
+        card_text(im,TIME_LABEL,20,121,78,19,WHITE)
         for j,(stop,first,last) in enumerate(departures(a,b,times,hours)):
             y=109+28*j
             spread(im,stop,105,y,57,14,WHITE,card=True)
             card_text(im,time_range(first,last),166,y,73,14,WHITE)
         if fare:
             label=price(fare)
-            caption(im,label,None,182,min(76,14*len(label)),left=29)
-        caption(im,'服务热线：12345',None,182,118,right=227)
+            caption(im,label,None,175,min(76,14*len(label)),left=29,ink=BLUE)
+        caption(im,'服务热线：12345',None,175,118,right=227,ink=BLUE)
         for x in (17,235):
-            coach_rule(d,x,208,728)
+            coach_rule(d,x,194,714)
         step=520/len(seq)
         h=max(1,min(30,int(step)-2))
         for k,stop in enumerate(seq):
-            spread(im,stop,32,round(208+(k+.5)*step-h/2),192,h,RED if k==i else BLUE,card=True)
+            spread(im,stop,32,round(194+(k+.5)*step-h/2),192,h,RED if k==i else BLUE,card=True)
     return [im.crop((0,y,256,y+256)) for y in (0,256,512)]
 
 def coach_head(name,card):
