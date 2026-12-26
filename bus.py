@@ -27,7 +27,13 @@ def catalog(rows):
             key=encode([name,stops[0],stops[-1]]).hex()
             if key in result and result[key][1]!=stops:
                 key+='-'+hashlib.sha256(encode(stops)).hexdigest()[:10]
-            result[key]=[name,stops,r.get('times',[]) if not rev else []]
+            # Times follow the two termini. Keep line-wide hours separate.
+            times=list((r.get('times') or [])[:2])
+            if rev:times=(times+['']*(2-len(times)))[::-1]
+            span=r.get('firstLastBus') or {}
+            first,last=span.get('first',''),span.get('last','')
+            hours=f'{first}-{last}' if first and last else ('首班 '+first if first else '末班 '+last if last else '')
+            result[key]=[name,stops,times,hours,str(r['fare']) if r.get('fare') is not None else '']
     return {hashlib.sha256(k.encode()).hexdigest()[:16]:v for k,v in sorted(result.items())}
 def load():
     p=CACHE/'index.json'
@@ -93,8 +99,8 @@ def compile_bus(server,log,world=None):
         for slot,row in replaced:
             if row not in slots:refs.add(slot)
             else:refs.add(slots.index(row))
-    from bus_render import render,font_path
-    digest=hashlib.sha256(b'576-local-palette-v2')
+    from bus_render import Renderer,font_path
+    digest=hashlib.sha256(b'regions-b-v1')
     for p in [ROOT/'bus_render.py',ROOT/'bus/buspai_01.png',ROOT/'glyphs.json',font_path()]:
         digest.update(p.read_bytes())
     hashes=[]
@@ -102,17 +108,19 @@ def compile_bus(server,log,world=None):
     active=sorted(refs) if refs is not None else list(range(len(slots)))
     tiles={}
     keep=set()
+    available={p.stem for p in CACHE.glob("*.png") if p.is_file()}
     def store(im):
-        im=im.resize((576,576),resample=0)
-        key=hashlib.sha256(b"local-v2"+bytes(im.getpalette())+im.tobytes()).hexdigest()[:24]
+        key=hashlib.sha256(encode(im.size)+bytes(im.getpalette())+im.tobytes()).hexdigest()[:24]
         path=CACHE/(key+'.png')
         if not path.exists():
             tmp=path.with_suffix('.tmp')
             save_indexed(im,tmp)
             tmp.replace(path)
         return key
+    renderer=Renderer(store)
+    live=set(active)
     for j,(name,ids) in enumerate(slots):
-        if j not in active:
+        if j not in live:
             hashes.append(None)
             dual.append(False)
             continue
@@ -120,23 +128,20 @@ def compile_bus(server,log,world=None):
         for key,i,start in ids:
             cards.append(None)
             if key not in routes:continue
-            line,seq,times=routes[key]
+            line,seq,times,*details=routes[key]
             matches=[n for n,x in enumerate(seq) if norm(x)==norm(name)]
             if matches:
                 at=i if i in matches else min(matches,key=lambda n:abs(n-i))
-                cards[-1]=[line,seq,at,at==0,times]
+                cards[-1]=[line,seq,at,at==0,times,*details]
         dual.append(len({c[3] for c in cards if c})==2)
         h=hashlib.sha256(digest.digest()+encode([name,cards])).hexdigest()
         hashes.append(h)
         keys=state.get('tiles',{}).get(str(j),[])
-        if state['hashes'][j:j+1]!=[h] or not keys or not all((CACHE/(k+'.png')).exists() for k in keys):
-            sheet=render(name,cards)
-            keys=[]
-            for tile in range(7+int(dual[-1])):
-                x,y=tile%3*660,tile//3*660
-                keys.append(store(sheet.crop((x,y,x+660,y+660))))
+        if state['hashes'][j:j+1]!=[h] or not keys or not available.issuperset(keys):
+            keys=renderer.panels(name,cards)
         tiles[str(j)]=keys
         keep.update(keys)
+    renderer.close()
     registered=sorted(set(active)|{slot for slot,row in replaced})
     revision=state['revision']+int(registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
     write(CACHE/'index.json',encode(dict(routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
@@ -146,4 +151,4 @@ def compile_bus(server,log,world=None):
     print('[LDSign] bus added',len(slots)-before,'active',len(active)-1,'pending',len(pending),'tiles',len(keep),flush=True)
     return revision
 def version():
-    return [1,15,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    return [1,17,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

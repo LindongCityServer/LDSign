@@ -11,7 +11,7 @@ def geometry(layer,dual=False):
     def box(x,y,z,w,h,t,color,front=None,back=None):
         uv={side:dict(uv=[color*20.625+6,120],uv_size=[8,8]) for side in ('north','south','west','east','up','down')}
         for side,tile in [('north',front),('south',back)]:
-            if tile is not None:uv[side]=dict(uv=[0,0],uv_size=[330,330],material_instance=f'panel{tile}')
+            if tile is not None:uv[side]=dict(uv=[0,0],uv_size=[330,330],material_instance=f'p{tile}')
         cubes.append(dict(origin=[round(x,4),round(y-16*layer,4),z],size=[round(w,4),round(h,4),t],uv=uv))
     if layer==0 or layer==4:
         box(-radius,layer*16,-radius,radius*2,16 if not layer else 14,radius*2,1)
@@ -23,7 +23,7 @@ def geometry(layer,dual=False):
         for j in range(1+dual):
             x=2.2 if j else -w-2.2
             # Separate printed skins from the solid rim so cutout UVs cannot erase the edges.
-            box(x,64,-.62,w,16,1.24,10,6+j,6+j)
+            box(x,64,-.62,w,16,1.24,10,24+j,24+j)
             faces=cubes[-1]['uv']
             cubes[-1]['uv']={k:faces[k] for k in ('north','south')}
             rise=16*92.5/330
@@ -44,7 +44,14 @@ def geometry(layer,dual=False):
         w=paper['size'][0]*scale
         h=13
         y=21+(layer-1)*h
-        box(-w/2,y,-2.5,w,h,5,14,3-layer,6-layer)
+        box(-w/2,y,-2.5,w,h,5,14)
+        for face in ('north','south'):cubes[-1]['uv'].pop(face)
+        # The back is viewed from the opposite X direction.
+        for idx,(left,top,width,height) in enumerate(((0,0,134,76),(134,0,250,76),(0,76,384,68),(0,144,384,256))):
+            for face,slot in [('north',3-layer),('south',6-layer)]:
+                x=left if face=='north' else 384-left-width
+                box(-w/2+w*x/384,y+h*(400-top-height)/400,-2.5,w*width/384,h*height/400,5,14,slot*4+idx,slot*4+idx)
+                cubes[-1]['uv']={face:cubes[-1]['uv'][face]}
         for x in (-w/2-.48,w/2):
             box(x,y,-2.86,.48,h,5.72,10)
         for x in (-w/2+.06,w/2-.36):
@@ -70,7 +77,7 @@ def inject_bus(files,textures):
         if pack=='BP':m['dependencies'][0]['version']=version()
         put(path,m)
     files['BP/scripts/bus.js']=(ROOT/'bus.js').read_bytes()
-    files['BP/scripts/bus_index.js']=b'export const bus='+encode({k:state[k] for k in ('routes','slots','active')})
+    files['BP/scripts/bus_index.js']=b'export const bus='+encode(dict(routes={k:v[:2] for k,v in state['routes'].items()},slots=state['slots'],active=state['active']))
     cat='BP/item_catalog/crafting_item_catalog.json'
     data=json.loads(files[cat])
     group=data['minecraft:crafting_items_catalog']['categories'][0]['groups'][0]
@@ -98,11 +105,12 @@ def inject_bus(files,textures):
     png('RP/textures/blocks/ldbus_frame.png',metal)
     textures['ldbus_frame']=dict(textures='textures/blocks/ldbus_frame')
     # Historical IDs share the blank pole until queued replacements load.
+    short={key:'lsb'+format(i,'x') for i,key in enumerate(sorted({k for row in state['tiles'].values() for k in row}))}
     for j in state['registered']:
         active=j in state['active']
         keys=state['tiles'][str(j if active else 0)]
         for key in set(keys):
-            name='ldbus_'+key
+            name=short[key]
             if name not in textures:
                 textures[name]=dict(textures='textures/blocks/'+name)
                 files['RP/textures/blocks/'+name+'.png']=(CACHE/(key+'.png')).read_bytes()
@@ -114,9 +122,9 @@ def inject_bus(files,textures):
             w,t=[(1.5,1.5),(6,3),(6,3),(6,3),(8,1.7)][layer]
             bounds=dict(origin=[-w,0,-t],size=[2*w,16,2*t])
             materials={'*':dict(texture='ldbus_frame',render_method='alpha_test')}
-            panels=range(6,len(keys)) if layer==4 else ([3-layer,6-layer] if layer else [])
+            panels=range(24,len(keys)) if layer==4 else ([4*j+i for j in (3-layer,6-layer) for i in range(4)] if layer else [])
             for tile in panels:
-                materials[f'panel{tile}']=dict(texture='ldbus_'+keys[tile],render_method='alpha_test')
+                materials[f'p{tile}']=dict(texture=short[keys[tile]],render_method='alpha_test')
             c={'minecraft:geometry':models[5 if layer==4 and active and state['dual'][j] else layer]['description']['identifier'],
                'minecraft:material_instances':materials,
                'minecraft:selection_box':bounds,'minecraft:collision_box':[bounds],

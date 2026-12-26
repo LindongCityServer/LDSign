@@ -1,4 +1,4 @@
-import json,os,sys,zipfile
+import json,os,sys,zipfile,re
 from pathlib import Path
 home=Path(__file__).resolve().parent
 root=home.parent
@@ -60,12 +60,14 @@ if added or live!=rows or any(e['version']!=version or h['version']!=version for
             nh=json.loads(z.read(key+'/manifest.json'))['header']
             if nh['uuid']!=entry['pack_id'] or nh['version']!=version:raise ValueError('version')
         for key,folder,cfg,entries,entry,h in packs:
+            names=set(z.namelist())
             for name in z.namelist():
                 if name.startswith(key+'/') and name!=key+'/manifest.json':
                     write(folder/name[3:],z.read(name))
-            for pat in (['textures/blocks/ldbus_*.png'] if key=='RP' else ['blocks/bus*_*.json']):
+            for pat in (['textures/blocks/ldbus_*.png','textures/blocks/lsb*.png'] if key=='RP' else ['blocks/bus*_*.json']):
                 for f in folder.glob(pat):
-                    if key+'/'+f.relative_to(folder).as_posix() not in z.namelist():f.unlink()
+                    if pat.endswith('/lsb*.png') and not re.fullmatch(r'lsb[0-9a-f]+',f.stem):continue
+                    if key+'/'+f.relative_to(folder).as_posix() not in names:f.unlink()
             write(folder/'manifest.json',z.read(key+'/manifest.json'))
             entry['version']=version
             write(cfg,json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode())
