@@ -388,8 +388,8 @@ def coach_panel(card):
         line,seq,i,_,times,*more=card
         hours,fare=(more+['',''])[:2]
         a,b=seq[0],seq[-1]
-        spread(im,a,16,47,98,25,BLUE)
-        spread(im,b,142,47,98,25,BLUE)
+        spread(im,a,16,47,98,25,BLUE,card=True)
+        spread(im,b,142,47,98,25,BLUE,card=True)
         d.polygon([(117,58),(131,58),(131,54),(140,60),(131,66),(131,62),(117,62)],RED)
         d.rectangle((12,94,243,166),GREEN)
         card_text(im,TIME_LABEL,20,121,78,19,WHITE)
@@ -403,10 +403,10 @@ def coach_panel(card):
         caption(im,'服务热线：12345',None,175,118,right=227,ink=BLUE)
         for x in (17,235):
             coach_rule(d,x,194,714)
-        step=520/len(seq)
-        h=max(1,min(30,int(step)-2))
+        h=max(1,min(30,518//len(seq)-1))
+        step=(518-h)/max(1,len(seq)-1)
         for k,stop in enumerate(seq):
-            spread(im,stop,32,round(194+(k+.5)*step-h/2),192,h,RED if k==i else BLUE,card=True)
+            spread(im,stop,32,195+round(k*step),192,h,RED if k==i else BLUE,card=True,station=True)
     return [im.crop((0,y,256,y+256)) for y in (0,256,512)]
 
 COACH_RISE=72
@@ -441,18 +441,18 @@ def coach_head(name,card):
     for x in (111,143):d.ellipse((x,73,x+6,79),EDGE)
     d.rectangle((96,86,160,87),WHITE)
     d.rectangle((10,95,245,161),WHITE,BLUE,2)
-    spread(im,name,16,102,224,32,BLUE)
-    roman=' '.join(romanization().get(ch,ch) for ch in name)
-    w=min(222,len(roman)*7)
-    put(im,roman,128-w//2,140,w,14,BLUE)
+    label_mask=Image.new('1',(660,660))
+    draw_station_name(label_mask,name,255)
+    label_mask=label_mask.resize((256,256),Image.Resampling.NEAREST).crop((16,66,240,118))
+    im.paste(BLUE,(16,103),label_mask)
     if card:
         line,seq=card[:2]
         w=min(206,len(line)*14)
         label=route_label(line)
         if not mixed_route(im,label,128-w//2,173,w,21,WHITE):
             put(im,label,128-w//2,173,w,21,WHITE)
-        spread(im,seq[0],10,207,100,30,WHITE)
-        spread(im,seq[-1],146,207,100,30,WHITE)
+        spread(im,seq[0],10,207,100,30,WHITE,card=True)
+        spread(im,seq[-1],146,207,100,30,WHITE,card=True)
         put(im,'→',115,215,26,13,WHITE)
     return im
 
@@ -529,9 +529,28 @@ def romanization():
     py.update(dict(zip('〇㘵坂桦渚瀚玺','LING BU BAN HUA ZHU HAN XI'.split())))
     return py
 
+def draw_station_name(im,name,ink):
+    # Both header types use the same 660px design grid and final sampling.
+    py=romanization()
+    def text(s,x,y,w,h):
+        a=mask(s).resize((max(1,2*w),2*h),Image.Resampling.NEAREST)
+        im.paste(ink,(2*x,2*y),a)
+    if name:
+        w=278
+        pitch=w/len(name)
+        for j,ch in enumerate(name):
+            a=mask(ch)
+            width=max(1,min(int(pitch*.94),round(37*1.28*a.width/a.height)))
+            cx=165+round((j-(len(name)-1)/2)*min(61,pitch))
+            text(ch,cx-width//2,90,width,37)
+        roman=' '.join(py.get(c,c if c.isascii() else '') for c in name)
+        letters=mask(roman)
+        w=min(270,round(letters.width/letters.height*14*1.26))
+        text(roman,(330-w)//2,133,w,14)
+
+
 def header(name,group,terminal=False):
     X=Y=0
-    py=romanization()
     im=Image.new('P',(660,660))
     d=ImageDraw.Draw(im)
     def box(x,y,w,h,c,edge=None,width=1):
@@ -559,18 +578,7 @@ def header(name,group,terminal=False):
         text('公交车站'[j],x,y,35,29,6,a)
     text('BUS STOP',121,59,88,11,6)
     box(14,80,302,76,6,7,2)
-    if name:
-        w=278
-        pitch=w/len(name)
-        for j,ch in enumerate(name):
-            a=mask(ch)
-            width=max(1,min(int(pitch*.94),round(37*1.28*a.width/a.height)))
-            cx=165+round((j-(len(name)-1)/2)*min(61,pitch))
-            text(ch,cx-width//2,90,width,37,7)
-        roman=' '.join(py.get(c,c if c.isascii() else '') for c in name)
-        letters=mask(roman)
-        w=min(270,round(letters.width/letters.height*14*1.26))
-        text(roman,(330-w)//2,133,w,14,7)
+    draw_station_name(im,name,7)
     box(14,163,302,156,10,14,2)
     if terminal:
         for j in range(1,6):

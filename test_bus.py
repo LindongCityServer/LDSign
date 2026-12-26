@@ -372,3 +372,17 @@ def verify_coach_title():
             assert len(tile.getcolors())==6
 
 if __name__=='__main__':verify_coach_title()
+
+
+def verify_shared_names():
+    from bus_render import header,coach_head,coach_panel,RED,BLUE
+    for name in ('机场高速口','一','CT中心','青年大街304巷','临东站','临东国际机场航站楼公交停车场'):
+        regular=header(name,()).convert('RGB').crop((16,66,240,118))
+        coach=coach_head(name,None).convert('RGB').crop((16,103,240,155))
+        assert regular.tobytes()==coach.tobytes(),name
+    for n in (2,14,35,80):
+        tiles=coach_panel(['241',['临东站']*n,n-1,False,[]])
+        assert BLUE in tiles[0].crop((32,195,224,201)).tobytes()
+        assert RED in tiles[2].crop((32,195,224,201)).tobytes()
+
+if __name__=='__main__':verify_shared_names()
