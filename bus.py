@@ -68,6 +68,44 @@ def layer_owners(slots,legacy,start):
         owners.append(ids)
     return owners
 
+def layout(slots,tiles,active,previous):
+    # Allocate from the append-only list, never from the current live subset.
+    owners=layer_owners(slots,1,1)
+    panels=[]
+    groups={}
+    leaders={}
+    heads=[]
+    shared={}
+    assigned={}
+    live=set(active)
+    for j,row in enumerate(slots):
+        city=row[2:]==['intercity']
+        positions=[]
+        for i,owner in enumerate(owners[j]):
+            group=groups.setdefault((city,i),{})
+            if owner and owner not in group:
+                if len(group)%8==0:leaders[city,i]=owner
+                group[owner]=(leaders[city,i],len(group)%8)
+            owners[j][i],pos=group.get(owner,(0,0))
+            positions.append(pos)
+        panels.append(positions)
+        # Keep the first ID when its original donor disappears. Split a
+        # previously shared head if a route refresh changes its appearance.
+        old=previous[j] if j<len(previous) else None
+        if j not in live or not j:
+            heads.append(j if old is None else old)
+            continue
+        key=(city,*tiles[str(j)][6 if city else 24:])
+        if old is None:head=shared.setdefault(key,j)
+        else:
+            head=old if assigned.setdefault(old,key)==key else j
+            shared.setdefault(key,head)
+        assigned[head]=key
+        heads.append(head)
+    if len({(*o,*p) for o,p in zip(owners,panels)})!=len(slots):
+        raise ValueError('ambiguous bus panel identity')
+    return owners,panels,heads
+
 def compile_bus(server,log,world=None):
     CACHE.mkdir(parents=True,exist_ok=True)
     state=load()
@@ -84,7 +122,8 @@ def compile_bus(server,log,world=None):
     slots=state['slots']
     from bus_refs import scan
     replaced=[]
-    refs,pending=scan(Path(server),world,replaced) if world else (None,[])
+    locations={}
+    refs,pending=scan(Path(server),world,replaced,locations) if world else (None,[])
     if refs is not None:
         refs.update(i for i,row in enumerate(slots) if row in pending)
         if max(refs)>=len(slots):raise ValueError('missing bus slot history')
@@ -101,8 +140,6 @@ def compile_bus(server,log,world=None):
                         except ValueError:continue
 
     before=len(slots)
-    legacy=state.get('legacy',before if state.get('tiles') else 1)
-    start=state.get('pool_start',before if state.get('tiles') else 1)
     markers=src.with_name('places.json')
     points=[]
     if markers.exists() and not markers.with_suffix('.json.stale').exists():
@@ -185,13 +222,14 @@ def compile_bus(server,log,world=None):
         keep.update(keys)
     renderer.close()
     registered=sorted(set(active)|{slot for slot,row in replaced})
-    owners=layer_owners(slots,legacy,start)
-    revision=state['revision']+int(points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
-    write(CACHE/'index.json',encode(dict(pool_start=start,owners=owners,legacy=legacy,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
+    owners,panels,heads=layout(slots,tiles,active,state.get('heads',[]))
+    repairs=sorted([*base,j,old] for base,(j,old) in locations.items() if j in live and heads[j]!=old)
+    revision=state['revision']+int(heads!=state.get('heads') or repairs!=state.get('repairs') or points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
+    write(CACHE/'index.json',encode(dict(pool_start=1,owners=owners,panels=panels,heads=heads,repairs=repairs,legacy=1,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
     for path in CACHE.glob('*.png'):
         if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
             path.unlink()
     print('[LDSign] bus added',len(slots)-before,'active',len(active)-1,'pending',len(pending),'tiles',len(keep),flush=True)
     return revision
 def version():
-    return [1,19,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    return [1,20,len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

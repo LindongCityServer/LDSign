@@ -178,6 +178,9 @@ def verify_pool():
         for key in ['blank','live']:(root/(key+'.png')).write_bytes(key.encode())
         state=dict(registered=[0,2],active=[0,2],legacy=1,owners=owners,slots=slots,
             points=[],routes={},dual=[False]*4,tiles={'0':['blank']*25,'2':['live']*25})
+        packed,panels,heads=bus.layout(slots,state['tiles'],state['active'],[])
+        assert packed[2]==[0,1,1] and panels[2]==[0,1,0]
+        state.update(owners=packed,panels=panels,heads=heads,repairs=[])
         files={p+'/manifest.json':b'{"header":{},"dependencies":[{}]}' for p in ('BP','RP')}
         files['BP/item_catalog/crafting_item_catalog.json']=bus.encode({'minecraft:crafting_items_catalog':dict(categories=[dict(groups=[dict(items=[],group_identifier=dict(name='test'))])])})
         for lang in ('zh_CN','en_US'):files['RP/texts/'+lang+'.lang']=b''
@@ -186,6 +189,13 @@ def verify_pool():
         assert 'BP/blocks/bus1_4.json' not in files
         assert 'BP/blocks/bus2_3.json' not in files
         assert b'lsb1' in files['BP/blocks/bus1_3.json']
+        block=json.loads(files['BP/blocks/bus1_2.json'])['minecraft:block']
+        assert block['description']['states']['ldsy:panel']==[0,1]
+        images={str(i):[str(i)]*24+['head'] for i in range(4)}
+        _,_,heads=bus.layout(slots,images,range(4),[])
+        assert heads==[0,1,1,3]
+        images['2'][-1]='changed'
+        assert bus.layout(slots,images,range(4),heads)[2]==[0,1,2,3]
     print('shared panels survive donor removal OK')
 
 if __name__=='__main__':verify_pool()

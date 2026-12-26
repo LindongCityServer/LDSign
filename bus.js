@@ -42,25 +42,41 @@ function nearest(b){
  return name
 }
 function blockId(id,i){
- const row=bus.slots[id]
- if(i>=1&&i<=3&&bus.owners?.[id])return 'ldsy:bus'+bus.owners[id][i-1]+'_'+i
- const shared=id>=bus.legacy && (!i||(row?.[2]!=='intercity'&&i<4&&row[1].length<=3-i))
- return 'ldsy:bus'+(shared?0:id)+'_'+i
+ const n=i===4?bus.heads[id]:i?bus.owners[id][i-1]:0
+ return 'ldsy:bus'+n+'_'+i
 }
+function panel(id,i){return bus.panels[id][i-1]??0}
 const prefix='ldsy:bus_pending_'
 const key=b=>prefix+[b.dimension.id,b.x,b.y,b.z].join('_')
-const prop=(b,id,dir)=>b.setPermutation(BlockPermutation.resolve(id,id.endsWith('_0')?{}:{'ldsy:dir':dir}))
+function prop(b,id,dir,p=0){
+ const states=id.endsWith('_0')?{}:{'ldsy:dir':dir}
+ if(p)states['ldsy:panel']=p
+ b.setPermutation(BlockPermutation.resolve(id,states))
+}
 const direction=b=>b.above(1).permutation.getState('ldsy:dir')
+// A broken layer must be read from the event's old permutation.
+const reverse=new Map(bus.owners.map((o,j)=>[[...o,...bus.panels[j]].join(','),j]))
+function identity(b,broken,old){
+ const ids=[],values=[]
+ for(let i=1;i<=3;i++){
+  const x=i===broken?null:b.above(i)
+  const m=parts(x?x.typeId:old.type.id)
+  if(!m||+m[2]!==i)return
+  ids.push(m[1])
+  values.push((x?x.permutation:old).getState('ldsy:panel')??0)
+ }
+ return reverse.get([...ids,...values].join(','))
+}
 function complete(b){
- const m=parts(b?.typeId)
- const id=+parts(b?.above(4)?.typeId)?.[1]
- return m&&m[2]==='0'&&bus.slots[id]&&[0,1,2,3,4].every(i=>(i?b.above(i):b).typeId===blockId(id,i))
+ if(b?.typeId!=='ldsy:bus0_0')return false
+ const id=identity(b)
+ return id!==undefined&&b.above(4)?.typeId===blockId(id,4)
 }
 function apply(b,id,dir){
  if(!complete(b))return false
  const blocks=[b,...[1,2,3,4].map(i=>b.above(i))]
  const old=blocks.map(x=>x.permutation)
- try{blocks.forEach((x,i)=>prop(x,blockId(id,i),dir))}
+ try{blocks.forEach((x,i)=>prop(x,blockId(id,i),dir,panel(id,i)))}
  catch(e){blocks.forEach((x,i)=>x.setPermutation(old[i]));throw e}
  world.setDynamicProperty(key(b),undefined)
  return true
@@ -81,12 +97,20 @@ world.afterEvents.playerBreakBlock.subscribe(({block,brokenBlockPermutation:old}
  const m=parts(old.type.id)
  if(!m)return
  const b=+m[2]?block.below(+m[2]):block
- const slot=+m[2]===4?+m[1]:+parts(b.above(4)?.typeId)?.[1]
+ const slot=identity(b,+m[2],old)
  if(!bus.slots[slot])return
  world.setDynamicProperty(key(b),undefined)
  for(let i=0;i<5;i++){
   const x=i?b.above(i):b
   if(x.typeId===blockId(slot,i))x.setType('minecraft:air')
+ }
+})
+// Reuse the existing unloaded-chunk retry path only for heads that split.
+if(bus.repairs.length)world.afterEvents.worldLoad.subscribe(()=>{
+ for(const [d,x,y,z,slot,head] of bus.repairs){
+  const dim=['minecraft:overworld','minecraft:nether','minecraft:the_end'][d]
+  const k=prefix+[dim,x,y,z].join('_')
+  if(!world.getDynamicProperty(k))world.setDynamicProperty(k,JSON.stringify({dim,loc:{x,y,z},slot,head}))
  }
 })
 // Retry only saved, unfinished placements. Unloaded chunks are left alone.
@@ -96,7 +120,17 @@ system.runInterval(()=>{
  const keys=world.getDynamicPropertyIds().filter(k=>k.startsWith(prefix))
  for(let n=0;n<Math.min(12,keys.length);n++){
   const k=keys[cursor++%keys.length]
-  const {dim,loc,row,dir}=JSON.parse(world.getDynamicProperty(k))
+  const {dim,loc,row,dir,slot,head}=JSON.parse(world.getDynamicProperty(k))
+  if(slot!==undefined){
+   try{
+    const b=world.getDimension(dim).getBlock(loc)
+    if(!b)continue
+    if(identity(b)===slot&&b.above(4).typeId==='ldsy:bus'+head+'_4')
+     prop(b.above(4),blockId(slot,4),direction(b))
+    world.setDynamicProperty(k,undefined)
+   }catch{}
+   continue
+  }
   const s=JSON.stringify(row),id=slots.get(lookupKey(row))
   if(id===undefined){
    if(!queued.has(s)){console.warn('LDSIGN_BUS '+encodeURIComponent(s));queued.add(s)}
@@ -112,7 +146,7 @@ system.runInterval(()=>{
 const active=new Set()
 async function edit(p,b){
  const pending=world.getDynamicProperty(key(b))
- const old=pending?JSON.parse(pending).row:bus.slots[+parts(b.above(4).typeId)[1]]
+ const old=pending?JSON.parse(pending).row:bus.slots[identity(b)]
  const form=new CustomForm(p,'编辑公交站牌')
  const city=new ObservableBoolean(old[2]==='intercity',{clientWritable:true})
  const input=new ObservableString(old[0]||nearest(b),{clientWritable:true})

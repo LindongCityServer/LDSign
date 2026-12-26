@@ -76,7 +76,7 @@ def geometry(layer,dual=False,coach=False):
               visible_bounds_width=3,visible_bounds_height=3,visible_bounds_offset=[0,.5,0])
     return dict(description=desc,bones=[dict(name='body',pivot=[0,0,0],cubes=cubes)])
 def inject_bus(files,textures):
-    if 'owners' not in load():compile_bus(CACHE,CACHE/'empty.log')
+    if 'panels' not in load():compile_bus(CACHE,CACHE/'empty.log')
     state=load()
     def put(p,v):files[p]=encode(v)
     for pack in ['BP','RP']:
@@ -86,7 +86,7 @@ def inject_bus(files,textures):
         if pack=='BP':m['dependencies'][0]['version']=version()
         put(path,m)
     files['BP/scripts/bus.js']=(ROOT/'bus.js').read_bytes()
-    files['BP/scripts/bus_index.js']=b'export const bus='+encode(dict(routes={k:v[:2] for k,v in state['routes'].items()},slots=state['slots'],active=state['active'],legacy=state['legacy'],owners=state['owners'],points=state['points']))
+    files['BP/scripts/bus_index.js']=b'export const bus='+encode(dict(routes={k:v[:2] for k,v in state['routes'].items()},slots=state['slots'],active=state['active'],legacy=state['legacy'],owners=state['owners'],panels=state['panels'],heads=state['heads'],repairs=state['repairs'],points=state['points']))
     cat='BP/item_catalog/crafting_item_catalog.json'
     data=json.loads(files[cat])
     group=data['minecraft:crafting_items_catalog']['categories'][0]['groups'][0]
@@ -121,7 +121,7 @@ def inject_bus(files,textures):
     # Historical IDs share the blank pole until queued replacements load.
     short={key:'lsb'+format(i,'x') for i,key in enumerate(sorted({k for row in state['tiles'].values() for k in row}))}
     active_ids=set(state['active'])
-    emitted=set()
+    emitted={}
     for j in sorted(state['registered'],key=lambda n:n not in active_ids):
         active=j in active_ids
         row=state['slots'][j]
@@ -135,10 +135,11 @@ def inject_bus(files,textures):
         for layer in range(5):
             if j>=state['legacy'] and (not layer or (row[2:]!=['intercity'] and layer<4 and len(row[1])<=3-layer)):
                 continue
-            owner=state['owners'][j][layer-1] if 1<=layer<=3 else j
+            owner=state['owners'][j][layer-1] if 1<=layer<=3 else state['heads'][j] if layer==4 else 0
             id=f'bus{owner}_{layer}'
-            if id in emitted:continue
-            emitted.add(id)
+            pos=state['panels'][j][layer-1] if 1<=layer<=3 else 0
+            variants=emitted.setdefault(id,{})
+            if pos in variants:continue
             visible=id=='bus0_0'
             menu=dict(category='construction',group=group['group_identifier']['name']) if visible else dict(category='none')
             desc=dict(identifier='ldsy:'+id,menu_category=menu,states={'ldsy:dir':[0,1,2,3]})
@@ -160,4 +161,14 @@ def inject_bus(files,textures):
             if layer==0:
                 desc.pop('states')
                 perms=[]
-            put('BP/blocks/'+id+'.json',{'format_version':'1.26.60','minecraft:block':dict(description=desc,components=c,permutations=perms)})
+            variants[pos]=dict(description=desc,components=c,permutations=perms)
+    for id,variants in emitted.items():
+        block=variants[min(variants)]
+        if max(variants):
+            block['description']['states']['ldsy:panel']=list(range(max(variants)+1))
+            for pos,variant in sorted(variants.items()):
+                if pos:
+                    materials=variant['components']['minecraft:material_instances']
+                    block['permutations'].append(dict(condition=f"q.block_state('ldsy:panel') == {pos}",
+                        components={'minecraft:material_instances':materials}))
+        put('BP/blocks/'+id+'.json',{'format_version':'1.26.60','minecraft:block':block})
