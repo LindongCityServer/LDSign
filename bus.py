@@ -140,6 +140,11 @@ def compile_bus(server,log,world=None):
     CACHE.mkdir(parents=True,exist_ok=True)
     state=load()
     routes=state['routes']
+    # Preserve the original base on 1.15 installations with a single fully
+    # populated pole. All three layer IDs are unchanged in this layout.
+    legacy=state.get('legacy',1)
+    if 'panels' not in state and state.get('registered')==[0,1] and len(state['slots'])==2 and len(state['slots'][1][1])>=3:
+        legacy=2
     previous=routes
     src=Path(server)/'mods/LDPublicData/lines.json'
     if src.exists():
@@ -255,7 +260,7 @@ def compile_bus(server,log,world=None):
     owners,panels,heads=layout(slots,tiles,active,state.get('heads',[]),registered,state)
     repairs=sorted([*base,j,old] for base,(j,old) in locations.items() if j in live and heads[j]!=old)
     revision=state['revision']+int(not state.get('compact') or owners!=state.get('owners') or panels!=state.get('panels') or heads!=state.get('heads') or repairs!=state.get('repairs') or points!=state.get('points',[]) or registered!=state.get('registered') or routes!=state['routes'] or hashes!=state['hashes'] or tiles!=state.get('tiles'))
-    write(CACHE/'index.json',encode(dict(compact=True,pool_start=1,owners=owners,panels=panels,heads=heads,repairs=repairs,legacy=1,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
+    write(CACHE/'index.json',encode(dict(compact=True,pool_start=1,owners=owners,panels=panels,heads=heads,repairs=repairs,legacy=legacy,points=points,routes=routes,slots=slots,dual=dual,active=active,registered=registered,tiles=tiles,hashes=hashes,revision=revision)))
     for path in CACHE.glob('*.png'):
         if re.fullmatch(r'(?:[0-9]+|[0-9a-f]{24})',path.stem) and path.stem not in keep:
             path.unlink()

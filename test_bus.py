@@ -380,6 +380,10 @@ def verify_shared_names():
         regular=header(name,()).convert('RGB').crop((16,66,240,118))
         coach=coach_head(name,None).convert('RGB').crop((16,103,240,155))
         assert regular.tobytes()==coach.tobytes(),name
+    for name in ('中金启城','临东','机场高速口'):
+        ink=header(name,()).crop((16,68,240,100)).point(lambda v:255 if v==6 else 0)
+        l,_,r,_=ink.getbbox()
+        assert l<=6 and r>=218,(name,l,r)
     for n in (2,14,35,80):
         tiles=coach_panel(['241',['临东站']*n,n-1,False,[]])
         assert BLUE in tiles[0].crop((32,195,224,201)).tobytes()

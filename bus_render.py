@@ -533,16 +533,23 @@ def draw_station_name(im,name,ink):
     # Both header types use the same 660px design grid and final sampling.
     py=romanization()
     def text(s,x,y,w,h):
-        a=mask(s).resize((max(1,2*w),2*h),Image.Resampling.NEAREST)
+        a=mask(s)
+        if h==37 and a.getbbox():a=a.crop(a.getbbox())
+        a=a.resize((max(1,2*w),2*h),Image.Resampling.NEAREST)
         im.paste(ink,(2*x,2*y),a)
     if name:
         w=278
         pitch=w/len(name)
-        for j,ch in enumerate(name):
+        widths=[]
+        for ch in name:
             a=mask(ch)
-            width=max(1,min(int(pitch*.94),round(37*1.28*a.width/a.height)))
-            cx=165+round((j-(len(name)-1)/2)*min(61,pitch))
-            text(ch,cx-width//2,90,width,37)
+            widths.append(max(1,min(int(pitch*.94),round(37*1.28*a.width/a.height))))
+        space=w-sum(widths)
+        left=26
+        for j,(ch,width) in enumerate(zip(name,widths)):
+            gap=round(j*space/(len(name)-1)) if len(name)>1 else (w-width)//2
+            text(ch,left+gap,90,width,37)
+            left+=width
         roman=' '.join(py.get(c,c if c.isascii() else '') for c in name)
         letters=mask(roman)
         w=min(270,round(letters.width/letters.height*14*1.26))

@@ -42,7 +42,7 @@ function nearest(b){
  return name
 }
 function blockId(id,i){
- const n=i===4?bus.heads[id]:i?bus.owners[id][i-1]:0
+ const n=i===4?bus.heads[id]:i?bus.owners[id][i-1]:id<bus.legacy?id:0
  return 'ldsy:bus'+n+'_'+i
 }
 function panel(id,i){return bus.panels[id][i-1]??0}
@@ -68,9 +68,9 @@ function identity(b,broken,old){
  return reverse.get([...ids,...values].join(','))
 }
 function complete(b){
- if(b?.typeId!=='ldsy:bus0_0')return false
+ if(parts(b?.typeId)?.[2]!=='0')return false
  const id=identity(b)
- return id!==undefined&&b.above(4)?.typeId===blockId(id,4)
+ return id!==undefined&&b.typeId===blockId(id,0)&&b.above(4)?.typeId===blockId(id,4)
 }
 function apply(b,id,dir){
  if(!complete(b))return false

@@ -136,7 +136,7 @@ def inject_bus(files,textures):
         for layer in range(5):
             if j>=state['legacy'] and (not layer or (row[2:]!=['intercity'] and layer<4 and len(row[1])<=3-layer)):
                 continue
-            owner=state['owners'][j][layer-1] if 1<=layer<=3 else state['heads'][j] if layer==4 else 0
+            owner=state['owners'][j][layer-1] if 1<=layer<=3 else state['heads'][j] if layer==4 else j
             id=f'bus{owner}_{layer}'
             pos=state['panels'][j][layer-1] if 1<=layer<=3 else 0
             variants=emitted.setdefault(id,{})
