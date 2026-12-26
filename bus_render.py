@@ -170,6 +170,11 @@ def marked(base,i,total):
     im.paste(base.crop(box).point(lut),box)
     return im
 
+def column_y(row,count,col,height,city=False):
+    # Equal column spans, with a fixed vertical offset from right to left.
+    start,span,offset=(32,656,48) if city else (24,308,44)
+    return start+col*offset+round(row*(span-height)/(count-1))
+
 def slogan(pair):
     im=canvas(384,400)
     d=ImageDraw.Draw(im)
@@ -178,10 +183,10 @@ def slogan(pair):
     for x in (20,363):
         for y in range(37,369,10):d.rectangle((x+1,y,x+1,y+1),WHITE)
     for col,phrase in enumerate(pair):
-        step=min(55,310//max(map(len,pair)))
-        top=(400-step*len(phrase))//2+(-22 if col==0 else 22)
+        height=min(46,310//max(map(len,pair))-5)
         for row,c in enumerate(phrase):
-            put(im,c,255-col*172,top+row*step,46,step-6,NAVY)
+            y=column_y(row,len(phrase),col,height)
+            put(im,c,255-col*172,y,46,height,NAVY)
     return [im.crop(box).resize(size,0) for box,size in zip(
         [(0,0,134,76),(134,0,384,76),(0,76,384,144),(0,144,384,400)],
         [(67,38),(250,76),(384,68),(384,256)])]
@@ -195,9 +200,8 @@ def coach_panel(card):
             d.rectangle((x,36,x+3,731),RED)
             for y in range(52,720,16):d.rectangle((x+1,y,x+2,y+1),WHITE)
         for x,s in [(158,'促进公交事业发展 改善市民乘车环境'),(70,'讲文明 懂礼貌 爱护公交站务设施')]:
-            top=(768-(len(s)-1)*40-32)//2+(-16 if x==158 else 16)
             for j,ch in enumerate(s):
-                if ch!=' ':put(im,ch,x,top+j*40,30,32,BLUE)
+                if ch!=' ':put(im,ch,x,column_y(j,len(s),int(x==70),32,True),30,32,BLUE)
     else:
         line,seq,i,_,times,*more=card
         hours,fare=(more+['',''])[:2]

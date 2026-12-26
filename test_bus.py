@@ -178,3 +178,14 @@ def verify_pool():
     print('shared panels survive donor removal OK')
 
 if __name__=='__main__':verify_pool()
+
+def verify_columns():
+    from bus_render import column_y
+    for city,top,end,delta in [(False,24,332,44),(True,32,688,48)]:
+        for col in range(2):
+            for n in ([16,17] if city else range(5,9)):
+                ys=[column_y(i,n,col,32,city) for i in range(n)]
+                assert ys[0]==top+delta*col and ys[-1]+32==end+delta*col
+                gaps=[b-a for a,b in zip(ys,ys[1:])]
+                assert max(gaps)-min(gaps)<=1
+if __name__=='__main__':verify_columns()
