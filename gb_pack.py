@@ -95,7 +95,7 @@ def compile_rows(new,live=None):
     # Keep the index and slot addresses. Invalidate only pre-atlas junction faces.
     def face_key(row,data):
         if row[0] in ('1','LD') and len(row)==6 and row[5]&(1<<25):return key(b'junction-end-v2\0'+data)
-        if row[0]=='AJ' and len(row)!=7:return key(b'aj-gap-v1\0'+data)
+        if row[0] in ('AJ','AJ2') and len(row) not in (7,8):return key(b'aj-gap-v2\0'+data)
         if len(row)==8:return key(b'studio-v1'+data)
         if len(row)==7:return key(b'custom-v1\0'+data)
         return key(b'junction-ink-v2\0'+data) if row[0] in ('1','LD') else key(data) if row[0]=='5' else key(b'field-ink-v3\0'+data)

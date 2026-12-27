@@ -15,6 +15,7 @@ rows.append(['LD',['亳'*15,'亟'*15,'丞'*15,'丐'*5,'北','','','','','','','�
 rows.append(['LD',['临东路','市府大路','青年大街','北海街','南','Lindong Rd.','Shifu Rd.','Qingnian St.','','','','自定义','爱景街','Aijing St.','0.8 km','中街','2 km','20 m','1 km'],0,0,2])
 rows.append(['1',['东','北','南','西','东','','','','站','站','站','东','','10 km','东','10 m','0.1 km','9 m'],0,3,16])
 rows.append(['1',['路','东','西','街','南','AB.'*10,'a1b'*10,'BC'*10,'','',''],0,0,1])
+rows.extend([k,['爱景街111111','AIJING St',d],0,0,1] for k in ('AJ','AJ2') for d in '东西南北')
 for i in MENU:
     if i in ('LD','1','5'):continue
     for row,choice in variants(i):
@@ -71,6 +72,7 @@ for i in ('1','LD'):
     for ends in range(1,8):
         for hide in (0,1,2,4):
             rows.append(example(i)+[(ends<<25)|hide])
+rows.extend([k,['爱景街111111','AIJING St',d],0,0,1] for k in ('AJ','AJ2') for d in '东西南北')
 for i in MENU:
     row=example(i)
     old=row[2];row[2]=0 if i=='F' else 1
@@ -220,9 +222,9 @@ with ZipFile('dist/LDSign-Glyphs.mcaddon') as z,browser() as render:
                 assert any(side.getpixel((x+k,143))==(255,255,255) for k in range(19,34))
         if row[0]=='AJ2' and row[1][0]=='铁工二街':
             assert live.size==(192,128)
-            assert live.crop((58,10,68,118)).getcolors()==[(1080,(3,76,165))]
+            assert live.crop((58,10,73,118)).getcolors()==[(1620,(3,76,165))]
         if row[0]=='AJ' and row[1][0]=='骆家堡路':
-            assert live.crop((45,9,54,56)).getcolors()==[(423,(3,76,165))]
+            assert live.crop((41,9,54,56)).getcolors()==[(611,(3,76,165))]
         if row[0]=='6' and row[2]==5:
             assert len(layers)==1 and {rgb for _,rgb in live.getcolors()}=={(0,0,0),(255,255,255)}
         diff=ImageChops.difference(live,frozen.convert('RGB'))
@@ -248,4 +250,3 @@ with ZipFile('dist/LDSign-Glyphs.mcaddon') as z,browser() as render:
             ref=Image.open(io.BytesIO(render(row)))
             assert ref.tobytes()==face.tobytes(),row
     print('28 additional route comparisons OK, transparent mounts OK')
-

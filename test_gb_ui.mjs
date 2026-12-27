@@ -61,7 +61,7 @@ for(const [from,to] of [['AJ','AJ2'],['AJ2','AJ']]){
  const source=[from,['铁工二街','TIEGONG 2 St.','南'],0,1,3,1<<22]
  edit(player,b,source)
  form.buttons['切换款式']()
- form.buttons[menu[to][1]]()
+ form.buttons[to==='AJ'?'3×1 路名牌（标准）':'3×2 路名牌（加高）']()
  await new Promise(resolve=>setImmediate(resolve))
  form.buttons['应用到路牌']()
  assert.deepEqual(saved,[to,...source.slice(1)])

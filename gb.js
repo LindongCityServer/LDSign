@@ -956,7 +956,7 @@ function edit(p,b,old,done=()=>{}){
   }
   if(choices.length>1)for(const k of choices){
    const base=seed(k,0)
-   f.button(menu[k][1],()=>swap(k),{visible:types,imageDetails:{imagePackId:packId,imageSrc:images[variant(base)[0]]+'.png'}})
+   f.button(k==='AJ'?'3×1 路名牌（标准）':k==='AJ2'?'3×2 路名牌（加高）':menu[k][1],()=>swap(k),{visible:types,imageDetails:{imagePackId:packId,imageSrc:images[variant(base)[0]]+'.png'}})
   }
   f.divider()
   const actions=[button('安装与配色',()=>open(page===-1?tabs[0]:-1))]

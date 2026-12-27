@@ -63,7 +63,7 @@ def assets():
                 if new==boards and i!='AJ':continue
                 if i=='AJ':
                     # Move the compass with its arrow, keeping both road-name lines fixed.
-                    boxes[2][1]-=9
+                    boxes[2][1]-=13
                 # Preserve immutable masters, including reused colour masks.
                 adjusted=[]
                 for name in images:
@@ -71,7 +71,7 @@ def assets():
                     if i=='AJ':
                         arrow=im.crop((27,14,54,50))
                         im.paste(0,(27,14,54,50))
-                        im.paste(arrow,(18,14))
+                        im.paste(arrow,(14,14))
                     for before,after in zip(boards,new):
                         if before!=after:extend(im,i,before,after)
                     buf=io.BytesIO()
@@ -94,10 +94,10 @@ def assets():
         pen.rounded_rectangle((2,2,189,125),radius=9,outline=1,width=3)
         pen.polygon([(34,23),(57,49),(57,68),(46,57),(46,103),
                      (22,103),(22,57),(11,68),(11,49)],fill=1)
-        fields=[[0,68,24,112,42,0],[1,68,78,112,25,0],[2,24,46,21,54,1]]
-        for (_,x,y,w,h,_),box in zip(fields,[(54,9,174,37),(55,39,172,56),(25,20,37,49)]):
+        fields=[[0,73,24,107,42,0],[1,73,78,107,25,0],[2,24,46,21,54,1]]
+        for (_,x,y,w,h,_),box in zip(fields,[(54,9,174,37),(55,39,172,56),(21,20,33,49)]):
             crop=src.crop(box)
-            if x==68:
+            if x==73:
                 crop=crop.crop(crop.getbbox())
                 scale=min(w/crop.width,h/crop.height)
                 size=(round(crop.width*scale),round(crop.height*scale))
@@ -109,4 +109,3 @@ def assets():
         tables['AJ2']=[[],{'0':[len(layouts),['aj2'],fields]}]
         layouts.append([192,128,[[0,0,192,128,10]]])
         return tables,layouts,extra
-
