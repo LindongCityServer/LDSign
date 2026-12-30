@@ -238,11 +238,11 @@ function junctionData(row,body,radius,art){
  }
  const cn=Math.ceil(zh.length/2),latin=Math.ceil(en.length/4)
  if(cn+latin>25||en.length>80){
-  const need=cn+latin-25,choices=[]
+  const choices=[]
   if(latin<=20)choices.push('中文减 '+(zh.length-2*(25-latin))+' 字')
   if(cn<=25)choices.push('英文和距离减 '+(en.length-4*Math.min(20,25-cn))+' 字符')
   if(!choices.length)choices.push('请缩短中文和英文')
-  throw Error('单实体超出 '+Math.max(need,latin-20)+' 组。'+choices.join('，或')+'。')
+  throw Error('牌面放不下全部文字。'+choices.join('，或')+'。')
  }
  let high=0
  zh.forEach((code,j)=>{
@@ -286,6 +286,8 @@ function panelData(row,body,radius,design){
   }
   n++
  }
+ // AJ2 wraps only the display runs. Never change the editable strings.
+ const extra=[]
  for(const [index,x,y,w,h,inv,face] of fields){
   const keys=String(index).split('+').map(Number)
   const [dx,dy]=delta[index]||[0,0]
@@ -299,10 +301,25 @@ function panelData(row,body,radius,design){
     text=distance(values[keys[0]],unit).replace(' ','')
    }
   }
-  band(text,face??0,dx,dy)
+  if(i==='AJ2'&&index<2&&text){
+   const chars=Array.from(text),latin=index===1
+   const center=on(1-index)?(latin?92:44):64
+   const mid=y+h/2
+   if(chars.length>(latin?17:8)){
+    let cut=Math.ceil(chars.length/2)
+    if(latin){
+     const spaces=chars.map((ch,j)=>ch===' '?j:0).filter(j=>j&&Math.max(j,chars.length-j-1)<=19)
+     if(spaces.length)cut=spaces.sort((a,b)=>Math.abs(2*a+1-chars.length)-Math.abs(2*b+1-chars.length))[0]
+    }else if(cut%2)cut-- // Prefer two-character groups near the midpoint.
+    const gap=latin?11:14
+    band(chars.slice(0,cut).join('').trimEnd(),0,0,center-gap-mid)
+    extra[index]=[chars.slice(cut).join('').trimStart(),center+gap]
+   }else band(text,0,0,center-mid)
+  }else band(text,face??0,dx,dy)
   if((i==='AJ'||i==='AJ2'||i==='7')&&defaults[keys[0]][2])band(text?english[text]:text,0,dx,dy)
  }
- if(glyphs.length>46)throw Error('单实体超出 '+(glyphs.length-46)+' 字符。已修改的区域共用 46 个字符。')
+ if(extra.length)for(const run of [extra[0],extra[1]])band(run?.[0],0,0,run?.[1])
+ if(glyphs.length>46)throw Error('牌面超出 '+(glyphs.length-46)+' 字符。已修改的区域共用 46 个字符。')
  let high=0
  glyphs.forEach((code,j)=>{
   q[6+(j>>1)]+=(code%4096)*(j%2?4096:1)
@@ -495,20 +512,26 @@ function apply(b,row,old,placing=false,draft=false,target=b){
   return false
  }
  const air=BlockPermutation.resolve('minecraft:air')
- let created
+ let created,written=0
  try{
-  for(const [q,,to] of edits.values())q.setPermutation(to||air)
-  if(index<0)created=spawn(target,row,packed)
+  for(const [q,,to] of edits.values()){q.setPermutation(to||air);written++}
+  if(index<0){
+   created=spawn(target,row,packed)
+   if(placing||draft){
+    created[0].setDynamicProperty('ldsy:draft',true)
+    if(r===16)created[0].setDynamicProperty('ldsy:aligned',true)
+   }
+  }
  }catch(err){
-  for(const e of created||[])discard(e,b)
-  for(const [q,perm] of edits.values())q.setPermutation(perm)
+  for(const e of created||[])discard(e,target)
+  for(const [q,perm,to] of edits.values()){
+   if(!written--)break
+   if(same(q.permutation,to||air))q.setPermutation(perm)
+  }
   throw err
  }
  for(const e of pending)discard(e,b)
- if(index<0){
-  if(placing||draft){created[0].setDynamicProperty('ldsy:draft',true);if(r===16)created[0].setDynamicProperty('ldsy:aligned',true)}
-  else request(row)
- }
+ if(index<0&&!placing&&!draft)request(row)
  return index>=0
 }
 world.afterEvents.entityLoad.subscribe(({entity:e})=>{
@@ -524,7 +547,7 @@ world.afterEvents.entityLoad.subscribe(({entity:e})=>{
   const old=JSON.parse(payload),row=[...old]
   const draft=e.getDynamicProperty('ldsy:draft')
   if(draft&&row[4]===16&&!e.getDynamicProperty('ldsy:aligned')){
-   const side=backing(b,row[3])
+   const side=backing(b,row[3],row[0]==='AJ2'?'ldsy:guide_aj2':undefined)
    if(side){row[3]=side[0];row[4]=side[1]}
   }
   if(e.getDynamicProperty('ldsy:plate3')&&address(row)<0&&panel(b.permutation)&&row[3]===old[3]&&row[4]===old[4]){
@@ -561,55 +584,109 @@ function dropPreview(b,perm){
  })
 }
 
-// Use the clicked face even when the player stands at an angle. Only retain
-// the click for the placement tick, with no timer or player list when idle.
-let click
-function remember(e){
- const id=e.itemStack?.typeId
- if(!items[id])return
- const d=['North','West','South','East'].indexOf(e.blockFace)
- if(d<0)return
- const [x,z]=normal[d],b=e.block
- const hit={id,player:e.player.id,d,at:[b.x+x,b.y,b.z+z].join(','),dim:b.dimension.id}
- click=hit
- system.run(()=>{if(click===hit)click=undefined})
+// One short-lived ticket per player and placement, never a global last click.
+const placements=new Map()
+const permission='新建和编辑指路牌需要 ldsign.edit 权限，请联系管理员。'
+function permitted(p){
+ try{return !!p?.isValid&&p.hasTag('ldsign.edit')}catch{return false}
 }
-function poleRadius(type){
+function deny(e,text=permission){
+ e.cancel=true
+ const p=e.player
+ if(p&&e.isFirstEvent!==false)system.run(()=>message(p,text))
+}
+function remember(e){
+ const item=e.itemStack,p=e.player
+ if(!items[item?.typeId]||e.cancel)return
+ const b=e.block,d=['North','West','South','East'].indexOf(e.blockFace)
+ const [x,z]=normal[d]||[0,0],y=e.blockFace==='Up'?1:e.blockFace==='Down'?-1:0
+ try{stage(p,b.dimension.id,[b.x+x,b.y+y,b.z+z].join(','),d,item)}
+ catch{deny(e,'无法核对安装格，请重试。')}
+}
+function stage(p,dim,at,d,item){
+ const id=JSON.stringify([p.id,dim,at])
+ const hit={key:id,d,id:item.typeId,slot:p.selectedSlotIndex,item:item.clone?.(),right:p.isSneaking}
+ placements.set(id,hit)
+ const expire=()=>{if(placements.get(id)===hit)placements.delete(id)}
+ if(system.runTimeout)system.runTimeout(expire,2)
+ else system.run(expire)
+}
+function ticket(b,p){
+ return placements.get(JSON.stringify([p.id,b.dimension.id,key(b)]))
+}
+// The block hook also covers placements with no preceding block interaction.
+function beforeGuide(e){
+ const p=e.player,b=e.block
+ if(p){const old=ticket(b,p);if(old)placements.delete(old.key)}
+ if(e.cancel)return
+ if(!permitted(p)){deny(e);return}
+ try{
+  if(!b.isAir){deny(e,'请留出空的安装格。');return}
+  const item=p.getComponent('minecraft:equippable')?.getEquipment(EquipmentSlot.Mainhand)
+  if(!items[item?.typeId]){deny(e,'请从创造栏选择指路牌。');return}
+  const d=['North','West','South','East'].indexOf(e.face)
+  stage(p,b.dimension.id,key(b),d,item)
+ }catch{deny(e,'无法核对安装格，请重试。')}
+}
+system.beforeEvents?.startup?.subscribe(({blockComponentRegistry})=>{
+ blockComponentRegistry.registerCustomComponent('ldsy:guide_place',{beforeOnPlayerPlace:beforeGuide})
+})
+// Native placement can debit a survival stack before the after-event.
+// Never manufacture a refund for a creative stack, a moved item or a duplicate callback.
+function restore(p,hit){
+ if(!hit?.item||!Number.isInteger(hit.slot)||!p.isValid)return
+ const mode=p.getGameMode()
+ if(mode!=='Survival'&&mode!=='Adventure')return
+ const bag=p.getComponent('minecraft:inventory')?.container
+ if(!bag)return
+ const now=bag.getItem(hit.slot)
+ if(now?now.amount+1===hit.item.amount&&now.isStackableWith(hit.item):hit.item.amount===1)
+  bag.setItem(hit.slot,hit.item)
+}
+function poleRadius(type,id){
+ if(items[id]==='AJ2'&&type==='lds:arm_x')return 2
  if(type==='ldsy:pole'||type==='mtc:ts_post')return 1
  if(/^roadstuff:zz[1-9]$/.test(type))return 2
  if(/:.*(pole|ganzi|_post|_rod|_fence|iron_bars|_pillar)/i.test(type))return 2
 }
-function backing(b,d){
+function backing(b,d,id){
  for(const k of [d,(d+1)%4,(d+3)%4,(d+2)%4]){
-  const q=move(b,k,0,0,-1),r=q&&poleRadius(q.typeId)
+  const q=move(b,k,0,0,-1),r=q&&poleRadius(q.typeId,id)
   if(r)return [k,r]
  }
 }
-function mountAt(b,p,id){
- const hit=click
- if(hit&&hit.player===p.id&&hit.id===id&&hit.at===key(b)&&hit.dim===b.dimension.id){
-  click=undefined
+function mountAt(b,p,id,hit){
+ if(hit&&hit.d>=0){
   const q=move(b,hit.d,0,0,-1)
-  return [hit.d,poleRadius(q?.typeId)||8]
+  return [hit.d,poleRadius(q?.typeId,id)||8]
  }
  const d=(4-Math.round(p.getRotation().y/90))%4
- return backing(b,d)||[d,16]
+ return backing(b,d,id)||[d,16]
 }
 function placed({block:b,player:p}){
  if(b.typeId!=='ldsy:gb0'||!isPin(b.permutation))return
- const item=p.getComponent('minecraft:equippable')?.getEquipment(EquipmentSlot.Mainhand)
- const i=items[item?.typeId]
+ const hit=ticket(b,p)
+ if(!hit)return // No matching action. Do not adopt or erase an existing pin.
+ placements.delete(hit.key)
+ let i
  try{
+  if(!permitted(p))throw Error(permission)
+  i=items[hit.id]
   if(!i)throw Error('请从创造栏选择指路牌。')
-  const [d,r]=mountAt(b,p,item.typeId),row=seed(i,d)
+  const [d,r]=mountAt(b,p,hit.id,hit),row=seed(i,d)
   row[4]=r
-  apply(b,row,undefined,true)
-  message(p,menu[i][1]+'  ·  右键安装格编辑')
+  const target=i==='AJ2'&&hit.right?move(b,d,1-grids[menu[i][2]][0][0],0):b
+  if(!target)throw Error('请先加载整块牌面所在区域。')
+  if(!permitted(p))throw Error(permission)
+  apply(b,row,undefined,true,false,target)
  }catch(err){
-  if(isPin(b.permutation)&&!entities(b).length)b.setType('minecraft:air')
-  console.warn('[LDSign GB place] '+err+' '+err.stack)
+  try{
+   if(b.typeId==='ldsy:gb0'&&isPin(b.permutation)&&!entities(b).length)b.setType('minecraft:air')
+  }finally{restore(p,hit)}
   message(p,String(err))
+  return
  }
+ message(p,menu[i][1]+'  ·  右键安装格编辑')
 }
 world.afterEvents.playerPlaceBlock.subscribe(placed)
 const packId='cbb6be12-6b37-4448-9522-662cd94aa301'
@@ -632,40 +709,111 @@ function romanize(text){
 }
 function edit(p,b,old,done=()=>{}){
  const valid=()=>p.isValid&&p.hasTag('ldsign.edit')&&b.isValid&&p.dimension.id===b.dimension.id&&Math.hypot(p.location.x-b.x,p.location.y-b.y,p.location.z-b.z)<10
- function tools(f,status,close){
-  const execute=(row,x=0,y=0)=>{
-   if(!valid())return
-   try{
-    if(!row)throw Error('请先复制牌面。')
-    if(row[7]&&address(row)<0)throw Error('该离线牌面未编入本包。')
-    const target=x||y?move(b,old[3],x,y):b
-    const fixed=apply(b,row,old,false,false,target)
-    close();message(p,fixed?'已使用固化牌面。':'已更新整牌，下一次开服固化。')
-   }catch(e){status.setData('§c'+e.message)}
+ function ready(f,status){
+  if(!f.isShowing())return false
+  if(valid())return true
+  if(p.isValid)status.setData(!p.hasTag('ldsign.edit')?'编辑权限已失效。需要 ldsign.edit，请联系管理员。':
+   !b.isValid?'路牌未加载。请重新打开路牌。':'请回到路牌 10 格内再试。')
+  return false
+ }
+ const result=fixed=>fixed?'已使用固化牌面。':'已更新预览。下次开服编译后固化。'
+ const errorText=e=>'§c'+(e.message||String(e))+'\n§r未应用，原牌和输入已保留。'
+ // Operate on the installed sign only. Never let a pending replacement survive
+ // a field change, a cancelled confirmation or the closing of its owner form.
+ function tools(f,status,close,refs=[],standalone=false){
+  const expanded=new ObservableBoolean(standalone),confirming=new ObservableBoolean(false)
+  const prompt=new ObservableString(''),empty=new ObservableBoolean(!clips.has(p.id))
+  const caption=new ObservableString('牌面工具'),primary=new ObservableString('')
+  let pending,finished=false
+  function reset(){
+   pending=undefined
+   confirming.setData(false)
+   expanded.setData(standalone)
+   caption.setData('牌面工具')
   }
-  f.button('复制已安装牌面',()=>{if(valid()){clips.set(p.id,old);status.setData('已复制，离线时清空剪贴板。')}})
-  f.button('粘贴并应用（含安装设置）',()=>execute(clips.get(p.id)))
-  const moves=[['左移',-1,0],['右移',1,0],['上移',0,1],['下移',0,-1]]
-  f.multiButtonRow(moves.map(([label,x,y])=>({label:label+'一格',onClick:()=>execute(old,x,y)})))
+  for(const ref of refs)ref.subscribe(reset)
+  function arm(row,action,x=0,y=0){
+   if(finished||!expanded.getData()||!ready(f,status))return
+   if(!row){status.setData('先复制一块已安装的牌面。');return}
+   const moveOnly=x||y
+   const name=row[7]?.name||row[6]?.[3]||row[1][0]||menu[row[0]][1]
+   pending={row,x,y}
+   prompt.setData(action+' · '+name+'\n'+(moveOnly?'移动已安装的路牌。':'覆盖当前牌面，连同朝向和安装位置一起替换。')+(standalone?'':'未应用的修改将放弃。'))
+   primary.setData('确认'+action)
+   caption.setData('收起牌面工具')
+   expanded.setData(false);confirming.setData(true)
+  }
+  if(!standalone)f.button(caption,()=>{
+   if(finished)return
+   if(expanded.getData()||confirming.getData())reset()
+   else{expanded.setData(true);caption.setData('收起牌面工具')}
+  },{tooltip:'复制、粘贴、移位与离线安装。仅操作已安装的内容。'})
+  const opt={visible:expanded}
+  if(!standalone)f.label('工具只处理已安装的牌面。请先应用要保留的修改。',opt)
+  f.multiButtonRow([
+   {label:'复制已安装牌面',onClick:()=>{
+    if(!finished&&expanded.getData()&&ready(f,status)){
+     clips.set(p.id,old);empty.setData(false)
+     status.setData('已复制安装内容。离服时清空剪贴板。')
+    }
+   }},
+   {label:'粘贴牌面',onClick:()=>arm(clips.get(p.id),'粘贴'),options:{disabled:empty,tooltip:'先复制一块已安装的牌面。'}}
+  ],opt)
+  for(const pair of [[['左移',-1,0],['右移',1,0]],[['上移',0,1],['下移',0,-1]]]){
+   f.multiButtonRow(pair.map(([label,x,y])=>({label:label+'一格',onClick:()=>arm(old,label+'一格',x,y)})),opt)
+  }
   if(art[8]?.length){
    const choice=new ObservableNumber(0,writable)
-   f.dropdown('离线设计',choice,art[8].map((j,value)=>({label:rows[j][7].name,value})))
-   f.button('安装所选离线设计',()=>execute(rows[art[8][choice.getData()]]))
+   f.dropdown('离线设计',choice,art[8].map((j,value)=>({label:rows[j][7].name,value})),opt)
+   f.button('安装所选离线设计',()=>arm(rows[art[8][choice.getData()]],'安装'),opt)
   }
+  f.label(prompt,{visible:confirming})
+  f.multiButtonRow([{label:'取消操作',onClick:reset},{label:primary,onClick:()=>{
+   if(finished||!pending||!ready(f,status))return
+   const {row,x,y}=pending
+   reset()
+   try{
+    if(row[7]&&address(row)<0)throw Error('该离线设计未编入当前包。')
+    const target=x||y?move(b,old[3],x,y):b
+    const fixed=apply(b,row,old,false,false,target)
+    finished=true;close();message(p,result(fixed))
+   }catch(e){status.setData(errorText(e))}
+  }}],{visible:confirming})
+  return {reset,dispose(){finished=true;pending=undefined}}
  }
  if(old[7]){
-  const f=new CustomForm(p,old[7].name),status=new ObservableString('双面及特殊材质请用离线设计工具编辑。')
-  f.label(status);tools(f,status,()=>f.close());f.show().finally(done);return
+  const f=new CustomForm(p,old[7].name),status=new ObservableString('请在离线设计器中修改双面或特殊材质。')
+  f.header('已安装 · '+old[7].size);f.label(status)
+  const actions=tools(f,status,()=>f.close(),[],true)
+  f.closeButton()
+  f.show().catch(e=>console.warn('[LDSign GB offline] '+e)).finally(()=>{actions.dispose();done()});return
  }
  const single=menu[old[0]][0]==='单行名称'
  const choices=single?[]:Object.keys(menu).filter(k=>menu[k][0]===menu[old[0]][0])
  const drafts=new Map([[old[0],[...old]]])
  const freeDrafts=new Map()
+ const customFields=new Map()
+ const spelling=new Map()
+ // Parse explicit units once. The dropdown remains authoritative afterwards.
+ function linkDistance(text,unit){
+  text.subscribe(s=>{
+   const match=/^(\d{1,6}(?:\.\d{1,2})?)\s*(km|m)$/i.exec(s.trim())
+   if(!match)return
+   unit.setData(match[2].toLowerCase()==='m'?1:0)
+   text.setData(match[1])
+  })
+ }
+ function reader(ref,trim=false){
+  const read=()=>trim?ref.getData().trim():ref.getData()
+  read.ref=ref
+  return read
+ }
  function customForm(source){
   if(!valid()){done();return}
   const [i,values,c,d,r,off=0]=source
   const [,name,size,defs]=menu[i]
   const input=freeDrafts.get(i)||source
+  const resume=customFields.get(i)
   const dims=size.split('×').map(Number)
   const identity=defs.findIndex(a=>/路线|高速编号/.test(a[0]))
   const route=i==='5'?(values[1]||'G')+values[0]:values[identity]||''
@@ -679,22 +827,24 @@ function edit(p,b,old,done=()=>{}){
   const modes=['纯文本','仅符号','符号加文本'],kinds=['高速公路','G 国道','S 省道','X 县道','Y 乡道','普通路名']
   const arrows=['关闭','直行','右上','向右','右下','向下','左下','向左','左上','左转','右转','掉头']
   const f=new CustomForm(p,'自定义整牌  '+(exitMain(i)?size.replace('×3','×2'):size))
-  let closed=false,back=false,tab=0
+  let closed=false,back=false,tab=resume?.tab??0
   const status=new ObservableString(''),refs=[]
   const vis=()=>new ObservableBoolean(false)
   const sections=['内容','方位','箭头与距离','安装与配色'],panes=sections.map(vis)
   const textOn=vis(),symbolOn=vis(),highOn=vis(),numOn=vis(),streetOn=vis()
   const leftOn=vis(),rightOn=vis(),distOn=vis()
   const selected=new ObservableString('')
-  for(let n=0;n<4;n+=2)f.multiButtonRow([n,n+1].map(j=>({label:sections[j],onClick:()=>{tab=j;refresh()}})))
+  for(let n=0;n<4;n+=2)f.multiButtonRow([n,n+1].map(j=>({label:sections[j],onClick:()=>{actions.reset();tab=j;refresh()},options:{disabled:panes[j]}})))
   f.header(selected)
   function field(label,v,visible,type='text',labels){
+   // Keep hidden fields (including unfinished distances) on a round trip.
+   if(resume&&label!=='牌面朝向'&&label!=='安装位置')v=resume.values[refs.length]??v
    const item=type==='text'?new ObservableString(v,writable):type==='toggle'?new ObservableBoolean(v,writable):new ObservableNumber(v,writable)
    if(type==='list')f.dropdown(label,item,labels.map((label,value)=>({label,value})),{visible})
    else if(type==='toggle')f.toggle(label,item,{visible})
    else f.textField(label,item,{visible})
    refs.push(item)
-   return ()=>type==='text'?item.getData().trim():item.getData()
+   return reader(item,type==='text')
   }
   const mode=field('显示方式',base[0],panes[0],'list',modes)
   const kind=field('符号类型',base[1],symbolOn,'list',kinds)
@@ -713,14 +863,16 @@ function edit(p,b,old,done=()=>{}){
   const hasDist=field('显示距离',!!base[8],panes[2],'toggle')
   const amount=field('距离',base[8].replace(/\s*(km|m)$/i,''),distOn)
   const metric=field('距离单位',/ m$/i.test(base[8])?1:0,distOn,'list',['km','m'])
-  const direction=field('牌面朝向',input[3],panes[3],'list',cardinals)
-  const depths=[16,1,2,3,8],depth=field('安装位置',depths.indexOf(input[4]),panes[3],'list',['独立居中','贴细杆','贴方杆','贴粗杆','贴墙'])
+  linkDistance(amount.ref,metric.ref)
+  const baseColor=source[6]?.[9]??c
+  const direction=field('牌面朝向',source[3],panes[3],'list',cardinals)
+  const depths=[16,1,2,3,8],depth=field('安装位置',depths.indexOf(source[4]),panes[3],'list',['独立居中','贴细杆','贴方杆','贴粗杆','贴墙'])
   const tint=i==='F'?()=>0:field('底色',input[2]>2?0:input[2],panes[3],'list',['蓝色','绿色',...(['T','旅1','旅2'].includes(i)?['棕色']:[])])
   function read(){
    const side=(on,get,j)=>!on()?'':get()?cardinals[get()-1]:compass('7',j,direction())
    const code=kind()===0?high().toUpperCase():kind()===5?street():' GSXY'[kind()]+num()
    const length=hasDist()?distance(amount(),metric()?'m':'km'):''
-   const data=[mode(),kind(),code,titleText(),side(left,leftDir,1),side(right,rightDir,2),angle(),caption(),length,base[9],(left()&&!leftDir()?1:0)|(right()&&!rightDir()?2:0),subtitle()]
+   const data=[mode(),kind(),code,titleText(),side(left,leftDir,1),side(right,rightDir,2),angle(),caption(),length,baseColor,(left()&&!leftDir()?1:0)|(right()&&!rightDir()?2:0),subtitle()]
    return [i,values,tint(),direction(),depths[depth()],exitMain(i)?off|separate:off,data]
   }
   function check(row){
@@ -732,42 +884,47 @@ function edit(p,b,old,done=()=>{}){
     if(/[\x00-\x1f]/.test(s))throw Error('请去掉换行。')
    }
   }
+  const invalid=new ObservableBoolean(false)
   function refresh(){
+   if(closed)return
    panes.forEach((v,j)=>v.setData(j===tab))
-   selected.setData(sections[tab])
+   selected.setData(sections[tab]+'  ·  '+(tab+1)+' / 4')
    const symbol=tab===0&&mode()!==0
    symbolOn.setData(symbol);textOn.setData(!tab&&mode()!==1)
    highOn.setData(symbol&&!kind());numOn.setData(symbol&&kind()>0&&kind()<5);streetOn.setData(symbol&&kind()===5)
    leftOn.setData(tab===1&&left());rightOn.setData(tab===1&&right());distOn.setData(tab===2&&hasDist())
    const row=read(),a=row[6]
    try{
-    check(row)
+    check(row);invalid.setData(false)
     const parts=[a[4],a[0]!==0?a[2]:'',a[5]].filter(Boolean)
     const footer=[a[7],a[8]].filter(Boolean)
     if(a[6])footer[[6,7,8,9,11].includes(a[6])?'unshift':'push'](arrows[a[6]])
     status.setData([parts.join('  '),a[0]!==1?a[3]:'',a[11],footer.join('  ')].filter(Boolean).join('\n'))
-   }catch(e){status.setData('§c'+e.message)}
+   }catch(e){invalid.setData(true);status.setData('§c'+e.message+'\n§r请修改后再应用。')}
   }
+  f.divider()
   f.label(status)
-  tools(f,status,()=>{closed=true;f.close()})
   f.button('应用到路牌',()=>{
-   if(closed||!valid())return
+   if(closed||!ready(f,status))return
    try{
     const row=read();check(row)
     const fixed=apply(b,row,old)
-    closed=true;f.close();message(p,fixed?'已使用固化牌面。':'已更新整牌，下一次开服固化。')
-   }catch(e){status.setData('§c'+e.message+'\n§r原牌和输入已保留。')}
-  })
+    closed=true;f.close();message(p,result(fixed))
+   }catch(e){status.setData(errorText(e))}
+  },{disabled:invalid,tooltip:'用整牌设计替换当前路牌。'})
   f.button('返回原版式',()=>{
-   if(closed||!valid())return
+   if(closed||!ready(f,status))return
+   customFields.set(i,{tab,values:refs.map(o=>o.getData())})
    const row=read();freeDrafts.set(i,row)
-   const prev=[i,values,base[9],row[3],row[4]]
+   const prev=[i,values,baseColor,row[3],row[4]]
    if(off)prev.push(off)
    drafts.set(i,prev);back=true;closed=true;f.close()
   })
+  const actions=tools(f,status,()=>{closed=true;f.close()},refs)
+  f.closeButton()
   refs.forEach(o=>o.subscribe(refresh));refresh()
   return f.show().catch(e=>console.warn('[LDSign GB custom] '+e)).finally(()=>{
-   closed=true
+   actions.dispose();closed=true
    if(back)system.run(()=>{try{show(i)}catch(e){done();console.warn('[LDSign GB return] '+e)}})
    else done()
   })
@@ -778,35 +935,61 @@ function edit(p,b,old,done=()=>{}){
   const [group,name,size,baseDefs]=menu[i],defs=defsFor(i,baseDefs),prev=drafts.get(i)||seed(i,old[3])
   const data=[i,defs.map((a,j)=>prev[1][j]??a[1]),prev[2],prev[3],drafts.has(i)?prev[4]:old[4],prev[5]||0]
   const displaySize=exitMain(i)?size.replace('×3','×2'):size
-  const f=new CustomForm(p,(single?'单行名称':crossing(i)?'十字路口':name.length>9?group.slice(0,9):name)+'  '+displaySize)
+  const kindName=single?'单行名称':crossing(i)?i==='LD'?'十字路口 · 附牌':'十字路口':i==='71'?'ETC 车道':name.length>9?(group.length>9?'指路牌':group):name
+  const f=new CustomForm(p,kindName+'  '+displaySize)
   const status=new ObservableString(''),title=new ObservableString('')
   const config=new ObservableBoolean(false),types=new ObservableBoolean(false)
   const state=()=>new ObservableBoolean(false)
   const visible=defs.map(state),active=defs.map(state),manual=defs.map(state)
-  const controls=defs.map(()=>new ObservableString(''))
+  const names=['中文','中文','中文','道路一','方位','英文','英文','英文','副名','副名','副名']
+  const sub=['中文','英文','距离','道路二','距离','距离','距离']
+  const short={'可见车距确认线':'车距线','严管街路名称':'严管街路','↑ 直行车道':'直行车道','→ 右转车道':'右转车道'}
+  const controls=defs.map(([label],j)=>{
+   const key=single?'文字':crossing(i)?(j<baseDefs.length?(names[j]||'严管街路'):sub[j-baseDefs.length]):label.replace(/（.*?）/g,'').replace('高速公路','高速').replace('公路编号','编号').replace('出口编号','出口号')
+   return new ObservableString(short[key]||key)
+  })
   const refs=[]
   const unitIndex=i==='70'?1:['75','76'].includes(i)?2:-1
   const hidden=j=>j===unitIndex||exitMain(i)&&j<(Number(i)<=46||i==='48'?2:1)
   const tabs=defs.map((_,j)=>j).filter(j=>!hidden(j))
-  let page=tabs[0],closed=false,next
+  let page=tabs[0],closed=false,next,lastField=tabs[0]
+  const content=state(),invalid=state(),selected=defs.map(state)
+  const sectionActive=Array.from({length:6},state)
   const button=(label,onClick,options)=>({label,onClick,options})
-  function open(n){page=n;refresh()}
-  const groups=crossing(i)?[['直行',[0,5,8,baseDefs.length+4]],['左转',[1,6,9,baseDefs.length+5]],['右转',[2,7,10,baseDefs.length+6]],['远端',[baseDefs.length,baseDefs.length+1,baseDefs.length+2]],['相交道路',[3,baseDefs.length+3]],['方位',i==='LD'?[4,11]:[4]]]:[]
+  function open(n){
+   actions.reset()
+   page=n
+   if(n>=0)lastField=n
+   refresh()
+  }
+  const navigation=[
+   button('编辑内容',()=>open(lastField),{disabled:content}),
+   button('安装与配色',()=>open(page===-1?lastField:-1),{disabled:config})
+  ]
+  if(choices.length>1)navigation.push(button('切换款式',()=>open(page===-2?lastField:-2),{disabled:types}))
+  f.multiButtonRow(navigation)
+  const groups=crossing(i)?[['直行',[0,5,8,baseDefs.length+4]],['左转',[1,6,9,baseDefs.length+5]],['右转',[2,7,10,baseDefs.length+6]],['远端',[baseDefs.length,baseDefs.length+1,baseDefs.length+2]],['相交道路',[3,baseDefs.length+3]],[i==='LD'?'附牌':'方位',i==='LD'?[4,11]:[4]]]:[]
   let section=0
+  const remembered=groups.map(g=>g[1][0])
   const groupBars=groups.map(state)
-  function selectGroup(n){section=n;open(groups[n][1][0])}
+  function selectGroup(n){remembered[section]=lastField;section=n;open(remembered[n])}
   if(groups.length){
-   for(const order of [[1,2],[0,3],[4,5]])f.multiButtonRow(order.map(j=>button(['直行','左转','右转','远端','交路',i==='LD'?'附牌':'方位'][j],()=>selectGroup(j),{imageDetails:{imagePackId:packId,imageSrc:'textures/guide/section'+j+'.png'}})))
+   for(const order of [[1,0,2],[3,4,5]])f.multiButtonRow(order.map(j=>button(['直行','左转','右转','远端','相交路',i==='LD'?'附牌':'方位'][j],()=>selectGroup(j),{disabled:sectionActive[j],imageDetails:{imagePackId:packId,imageSrc:'textures/guide/section'+j+'.png'}})),{visible:content})
   }
   const itemsRow=(ids,vis)=>{
-   for(let a=0;a<ids.length;a+=2){
-    const row=ids.slice(a,a+2).map(j=>button(controls[j],()=>open(j)))
-    if(row.length===1)f.button(row[0].label,row[0].onClick,vis?{visible:vis}:undefined)
-    else f.multiButtonRow(row,vis?{visible:vis}:undefined)
+   const width=ids.length===3||ids.length>4?3:2
+   for(let a=0;a<ids.length;a+=width){
+    const row=ids.slice(a,a+width).map(j=>button(controls[j],()=>open(j),{disabled:selected[j],tooltip:defs[j][0]}))
+    if(row.length===1)f.button(row[0].label,row[0].onClick,{visible:vis,disabled:selected[ids[a]]})
+    else f.multiButtonRow(row,{visible:vis})
    }
   }
   if(groups.length)groups.forEach((g,j)=>itemsRow(g[1],groupBars[j]))
-  else itemsRow(tabs)
+  else if(tabs.length>5){
+   const current=new ObservableNumber(tabs[0],writable)
+   f.dropdown('编辑栏目',current,tabs.map(j=>({label:defs[j][0],value:j})),{visible:content})
+   current.subscribe(j=>{if(tabs.includes(j))open(j)})
+  }else if(tabs.length>1)itemsRow(tabs,content)
   f.divider()
   f.header(title)
   const enabled=defs.map((a,j)=>new ObservableBoolean(!(data[5]&(1<<j)),writable))
@@ -820,11 +1003,11 @@ function edit(p,b,old,done=()=>{}){
    const value=new ObservableNumber(Math.max(0,index),writable)
    f.dropdown(label,value,labels.map((label,value)=>({label,value})),{visible})
    refs.push(value)
-   return ()=>value.getData()
+   return reader(value)
   }
   const roadClass=i==='5'?list('公路类别',['G 国道','S 省道','X 县道','Y 乡道'],'GSXY'.indexOf(prev[1][1]||'G'),visible[0]):null
   const textFields=[]
-  let readUnit
+  let readUnit,lanesCount
   const inputs=defs.map(([label,initial,opts],j)=>{
    const v=data[1][j]
    if(j===unitIndex)return ()=>readUnit()
@@ -833,6 +1016,18 @@ function edit(p,b,old,done=()=>{}){
    const auto=autoField(i,j)
    if(auto){f.toggle('随行车方向更新',follow[j],{visible:visible[j]});refs.push(follow[j])}
    if(single)label="牌面文字"
+   if(i==='71'||(i==='66'&&j===2)){
+    const o=new ObservableNumber(Number(v),writable)
+    const speed=i==='66',limit=speed?120:5
+    if(i==='71'&&!j)lanesCount=o
+    if(i==='71'&&j){
+     lanesCount.subscribe(n=>{if(o.getData()>n)o.setData(n)})
+     o.subscribe(n=>{if(n>lanesCount.getData())lanesCount.setData(n)})
+    }
+    refs.push(o)
+    f.slider(label,o,speed?5:1,limit,{step:1,visible:visible[j],description:speed?'单位：千米 / 小时':j?'超过总数时，车道总数会一并增加。':'减少车道时，ETC 数会同步缩减。'})
+    return ()=>String(o.getData())
+   }
    if(opts&&!label.includes('距离')){
     const keys=Object.keys(opts),read=list(label,Object.values(opts),keys.indexOf(v),auto?manual[j]:visible[j])
     return ()=>auto&&follow[j].getData()?compass(i,j,direction()):keys[read()]
@@ -843,6 +1038,7 @@ function edit(p,b,old,done=()=>{}){
     const fallback=unitIndex>=0?data[1][unitIndex]:defaultUnit(i)
     const current=/(km|m)$/i.exec(v)?.[1].toLowerCase()||fallback
     const unit=list('距离单位',['km','m'],current==='m'?1:0,visible[j])
+    linkDistance(o,unit.ref)
     const value=()=>distance(o.getData().trim(),unit()?'m':'km')
     if(unitIndex>=0)readUnit=()=>value().split(' ')[1]||(unit()?'m':'km')
     return ()=>{
@@ -859,23 +1055,43 @@ function edit(p,b,old,done=()=>{}){
    const o=toggle?new ObservableBoolean(v==='true',writable):new ObservableString(v,writable)
    refs.push(o)
    if(!toggle)textFields[j]=o
+   if(roadClass&&j===0)o.subscribe(s=>{
+    const match=/^([GSXY])(\d{3})$/i.exec(s.trim())
+    if(!match)return
+    roadClass.ref.setData('GSXY'.indexOf(match[1].toUpperCase()))
+    o.setData(match[2])
+   })
    if(toggle)f.toggle(label,o,{visible:visible[j]})
-   else f.textField(label,o,{visible:visible[j]})
+   else{
+    const description=i==='5'?'填写三位数字（如 008），或直接输入 S008。':
+     /路线|高速编号/.test(label)?'例如 G15 或 S11。':
+     label.includes('英文')?'手动修改会暂停拼音联动。':''
+    f.textField(label,o,{visible:visible[j],...(description?{description}:{})})
+   }
    return ()=>String(o.getData()).trim()
   })
+  const pinyinIssues=new Map()
   const pairs=crossing(i)?[[0,5],[1,6],[2,7],[baseDefs.length,baseDefs.length+1]]:i==='AJ'||i==='AJ2'?[[0,1]]:[]
   for(const [a,b] of pairs){
    const src=textFields[a],dst=textFields[b]
    if(!src||!dst)continue
-   let auto=!dst.getData()||dst.getData()===defs[b][1],writing=false
-   dst.subscribe(()=>{if(!writing)auto=false})
+   // Paired fields share one spelling mode across the two template heights.
+   const key=a===baseDefs.length?'far':a
+   const state=spelling.get(key)??{auto:!dst.getData()||dst.getData()===defs[b][1]}
+   spelling.set(key,state)
+   if(state.issue)pinyinIssues.set(b,state.issue)
+   let writing=false
+   function resetSpelling(auto){
+    state.auto=auto;state.issue=undefined;pinyinIssues.delete(b)
+   }
+   dst.subscribe(()=>{if(!writing)resetSpelling(false)})
    function fill(){
-    try{const v=romanize(src.getData().trim());writing=true;dst.setData(v);auto=true}
-    catch(e){status.setData('§c'+e.message)}
+    try{const v=romanize(src.getData().trim());writing=true;resetSpelling(true);dst.setData(v);refresh()}
+    catch(e){state.issue=e.message;pinyinIssues.set(b,e.message);refresh()}
     finally{writing=false}
    }
-   src.subscribe(()=>{if(auto)fill()})
-   f.button('按中文重新生成拼音',fill,{visible:visible[b]})
+   src.subscribe(()=>{if(state.auto)fill()})
+   f.button('按中文重新生成拼音',fill,{visible:visible[b],tooltip:'替换当前英文，恢复跟随中文。手动修改英文会暂停联动。'})
   }
   const direction=list('牌面朝向',cardinals,data[3],config)
   const depths=[16,1,2,3,8]
@@ -890,9 +1106,7 @@ function edit(p,b,old,done=()=>{}){
    }
    const v=inputs.map(fn=>fn())
    if(roadClass){
-    const direct=/^([GSXY])([0-9]{3})$/i.exec(v[0])
-    const kind=direct?direct[1].toUpperCase():'GSXY'[roadClass()]
-    if(direct)v[0]=direct[2]
+    const kind='GSXY'[roadClass()]
     if(kind!=='G')v.push(kind)
     return [i,v,kind==='G'?3:kind==='S'?4:5,direction(),depths[radius()]]
    }
@@ -906,18 +1120,17 @@ function edit(p,b,old,done=()=>{}){
    if(closed)return
    const row=read(),v=row[1]
    config.setData(page===-1);types.setData(page===-2)
-   groupBars.forEach((s,j)=>s.setData(j===section))
-   defs.forEach(([label,initial,opts],j)=>{
+   content.setData(page>=0)
+   groupBars.forEach((s,j)=>{s.setData(page>=0&&j===section);sectionActive[j].setData(j===section)})
+   defs.forEach((_,j)=>{
     const on=enabled[j].getData(),here=page===j
-    const names=['中文','中文','中文','道路一','方位','英文','英文','英文','副名','副名','副名']
-    const sub=['中文','英文','距离','道路二','距离','距离','距离']
-    const key=single?'文字':crossing(i)?(j<baseDefs.length?(names[j]||'严管街路'):sub[j-baseDefs.length]):label.replace(/（.*?）/g,'').replace('高速公路','高速').replace('公路编号','编号').replace('出口编号','出口号')
-    controls[j].setData(key.length>5?key.slice(0,3)+key.slice(-2):key)
+    selected[j].setData(here)
     active[j].setData(here)
     visible[j].setData(here&&on)
     manual[j].setData(here&&on&&!follow[j].getData())
    })
-   title.setData(page===-1?'安装与配色':page===-2?'切换款式':single?'牌面文字':defs[page][0])
+   const label=single?'牌面文字':defs[page]?.[0]
+   title.setData(page===-1?'安装与配色':page===-2?'选择版式':groups.length?groups[section][0]+' · '+controls[page].getData():label)
    const show=j=>enabled[j].getData()?v[j]||'':''
    const k=baseDefs.length
    const road=(j,n)=>show(j)?[show(j),show(n),ends[j]?.getData()?'尽头':''].filter(Boolean).join(' '):''
@@ -925,30 +1138,34 @@ function edit(p,b,old,done=()=>{}){
    const lines=crossing(i)?[!blocked&&show(0)&&road(k,k+2)&&'远端  '+road(k,k+2),blocked?'直行  此路不通':show(0)&&'直行  '+road(0,k+4),show(1)&&'左转  '+road(1,k+5),show(2)&&'右转  '+road(2,k+6),[show(3),show(k+3)].filter(Boolean).join('  ')]:
     roadClass?[(v[1]||'G')+v[0]]:defs.map((a,j)=>hidden(j)?'':a[0].includes('距离')?distance(show(j),unitIndex>=0?v[unitIndex]:defaultUnit(i)):show(j)&&a[2]?.[v[j]]||show(j)).filter(t=>t!=='true'&&t!=='false')
    const brief=lines.filter(Boolean).join(crossing(i)?'\n':'  ')
-   if(i!=='5'){
-    try{if(crossing(i))junctionData(row,i==='LD'?38:30,row[4],0)
-        else panelData(row,0,row[4],variant(row)[0])}
-    catch(err){status.setData('§c'+err.message+'\n§r请调整后再应用。');return}
-   }
-   status.setData(page===-1?'牌面朝'+cardinals[row[3]]+'   行车向'+cardinals[(row[3]+2)%4]:brief)
+   try{
+    validate(row)
+    invalid.setData(false)
+    const summary=page===-1?'牌面朝'+cardinals[row[3]]+' · 来车驶向'+cardinals[(row[3]+2)%4]:
+     page===-2?'切换后仍可修改，应用后才会替换原牌。':
+     i==='71'?'共 '+v[0]+' 条车道 · ETC '+v[1]+' 条':brief
+    const hint=crossing(i)&&blocked&&(section===3||section===0)?'直行已封闭，直行和远端内容暂不显示。':
+     crossing(i)&&section===3&&!show(0)?'先启用直行，才能显示远端。':''
+    status.setData([hint,summary].filter(Boolean).join('\n')||'当前没有显示内容。')
+   }catch(err){invalid.setData(true);status.setData('§c'+err.message+'\n§r请修改后再应用。')}
   }
-  f.label(status)
   for(const o of refs)o.subscribe(refresh)
   function swap(k){
-   if(closed||!valid())return
+   if(closed||!ready(f,status))return
+   if(k===i){open(lastField);return}
    closed=true;drafts.set(i,read())
    const row=structuredDraft(k)
    function structuredDraft(k){
-    if(drafts.has(k)&&!crossing(k))return drafts.get(k)
     if((i==='AJ'||i==='AJ2')&&(k==='AJ'||k==='AJ2')){
      const [,values,...rest]=drafts.get(i)
      return [k,values.slice(),...rest]
     }
-    if(!crossing(k))return seed(k,direction())
+    if(!crossing(k))return drafts.get(k)||seed(k,direction())
     const [,v,c,d,r,off=0]=drafts.get(i),to=menu[k][3].length
     const a=v.slice(0,11)
     if(to===12)a.push(drafts.get(k)?.[1][11]??menu[k][3][11][1])
-    const mask=(off&~((1<<20)-1))|(off&2047)|(((off&0xfffff)>>>baseDefs.length)<<to)
+    const extra=to===12?(drafts.get(k)?.[5]&2048):0
+    const mask=(off&~((1<<20)-1))|(off&2047)|extra|(((off&0xfffff)>>>baseDefs.length)<<to)
     return [k,a.concat(v.slice(baseDefs.length)),c,d,r,mask]
    }
    row[3]=direction();row[4]=depths[radius()]
@@ -956,18 +1173,10 @@ function edit(p,b,old,done=()=>{}){
   }
   if(choices.length>1)for(const k of choices){
    const base=seed(k,0)
-   f.button(k==='AJ'?'3×1 路名牌（标准）':k==='AJ2'?'3×2 路名牌（加高）':menu[k][1],()=>swap(k),{visible:types,imageDetails:{imagePackId:packId,imageSrc:images[variant(base)[0]]+'.png'}})
+   f.button(k==='AJ'?'3×1 路名牌（标准）':k==='AJ2'?'4×2 路名牌（信号灯挂装）':menu[k][1],()=>swap(k),{visible:types,imageDetails:{imagePackId:packId,imageSrc:images[variant(base)[0]]+'.png'}})
   }
   f.divider()
-  const actions=[button('安装与配色',()=>open(page===-1?tabs[0]:-1))]
-  if(choices.length>1)actions.push(button('切换款式',()=>open(page===-2?tabs[0]:-2)))
-  if(actions.length>1)f.multiButtonRow(actions)
-  else f.button(actions[0].label,actions[0].onClick)
-  f.button('自定义整牌',()=>{
-   if(closed||!valid())return
-   next=read();closed=true;f.close()
-  })
-  tools(f,status,()=>{closed=true;f.close()})
+  f.label(status)
   let endProof
   // Form-local proof. No world shape, entity, persistence or transmission to observers.
   if(single){
@@ -978,15 +1187,15 @@ function edit(p,b,old,done=()=>{}){
     expiry=undefined
     if(!closed)proof.setData('')
    }
-   f.label(proof)
+   f.label(proof,{visible:content})
    for(const ref of refs)ref.subscribe(clearProof)
    f.button('校对单行文字',()=>{
     clearProof()
     try{
-     if(closed||!valid()||b.typeId!==source)return
+     if(closed||!ready(f,status)||b.typeId!==source)return
      const row=read(),name=String(row[1][0]||'').trim()
      if(!name||[...name].length>24||/[§\r\n]/.test(name)){
-      status.setData('请用原预览检查完整牌面。');return
+      status.setData('校样限 1 至 24 字，不含换行或格式码。长文字请用完整预览。');return
      }
      const until=system.currentTick+300
      expiry=system.runInterval(()=>{
@@ -995,27 +1204,26 @@ function edit(p,b,old,done=()=>{}){
      },5)
      proof.setData('校样 · 朝'+cardinals[row[3]]+'（未应用）\n'+name)
     }catch{clearProof();status.setData('校样不可用，请用原预览。')}
-   })
+   },{visible:content,disabled:invalid,tooltip:'仅自己可见，修改后清除。最多显示 15 秒。'})
    endProof=clearProof
   }
-  f.button('应用到路牌',()=>{
-   if(closed||!valid())return
-   try{
-    const row=read(),v=row[1]
-    if(address(row)<0&&i!=='5'){
-     if(crossing(i))junctionData(row,i==='LD'?38:30,row[4],0)
-     else panelData(row,0,row[4],variant(row)[0])
-    }
+  function validate(row){
+    const v=row[1]
     for(let j=0;j<defs.length&&j<v.length;j++){
      const [label,initial,opts]=defs[j],s=v[j]
      if(hidden(j))continue
      if(!s&&j>=baseDefs.length)continue
-     if(label.includes('距离')&&s&&!distance(s))throw Error('距离请填数字，例如 0.8 km 或 800 m。')
-     if(!s&&row[5]&(1<<j))v[j]=initial
-     if(!s&&row[5]&(1<<j))continue
-     if(typeof s!=='string'||s.length>32||/[\x00-\x1f]/.test(s)||(!s&&initial&&!label.includes('副名')&&!label.includes('英文')&&!label.includes('后缀')))throw Error('请检查「'+label+'」，最多 32 字。')
-     if(!opts&&!label.includes('距离')&&/^\d+(\.\d+)?$/.test(initial)&&!/^\d{1,6}(\.\d{1,2})?$/.test(s))throw Error(label+'请填写数字。')
-     if(/路线|高速编号/.test(label)&&!(/^[GS]\d{1,6}[A-Z]?$/.test(s)))throw Error(label+'请填 G 或 S 开头的编号。')
+     const dist=label.includes('距离')
+     let issue
+     if(typeof s!=='string'||s.length>32||/[\x00-\x1f§]/.test(s))issue='「'+label+'」限单行 32 字，不能含格式码。'
+     else if(dist&&s&&!distance(s))issue='「'+label+'」请填有效距离，例如 0.8 km 或 800 m。'
+     else if(!s&&initial&&!/副名|英文|后缀/.test(label))issue='请填写「'+label+'」。'
+     else if(!opts&&!dist&&/^\d+(\.\d+)?$/.test(initial)&&!/^\d{1,6}(\.\d{1,2})?$/.test(s))issue=label+'请填写数字。'
+     else if(/路线|高速编号/.test(label)&&!/^[GS]\d{1,6}[A-Z]?$/.test(s))issue=label+'请填 G 或 S 开头的编号。'
+     if(row[5]&(1<<j)){
+      // Only sanitize the commit copy. Re-enabling a field restores its draft.
+      if(issue||!s)v[j]=initial
+     }else if(issue)throw Error(issue)
     }
     if(crossing(i)&&[0,1,2].every(j=>row[5]&(1<<j)))throw Error('直行、左转、右转请至少保留一个方向。')
     if(crossing(i)){
@@ -1023,18 +1231,36 @@ function edit(p,b,old,done=()=>{}){
      if(!ends[0].getData()&&on(0)&&!on(k)&&(on(k+1)||on(k+2))&&!(row[5]&(1<<k)))throw Error('请先填写远端路名。')
     }
     if(i==='5')routeText(v[0])
-    if(i==='71'&&(+v[0]<1||+v[0]>5||+v[1]<1||+v[1]>+v[0]))throw Error('车道数为 1 至 5，ETC 数不能超过车道数。')
+    if(i==='71'&&(!v.every(s=>/^[1-5]$/.test(s))||+v[1]>+v[0]))throw Error('车道数为 1 至 5，ETC 数不能超过车道数。')
     if(i==='75'&&!v.slice(3).includes('true'))throw Error('请至少选一项设施。')
-    if(i==='66'&&(+v[2]<5||+v[2]>120))throw Error('建议速度应为 5 至 120。')
+    if(i==='66'&&(!Number.isInteger(+v[2])||+v[2]<5||+v[2]>120))throw Error('建议速度应为 5 至 120。')
     variant(row)
+    if(i!=='5'&&address(row)<0){
+     if(crossing(i))junctionData(row,i==='LD'?38:30,row[4],0)
+     else panelData(row,0,row[4],variant(row)[0])
+    }
+    for(const [j,reason] of pinyinIssues)if(!(row[5]&(1<<j)))throw Error(defs[j][0]+' · '+reason)
+  }
+  f.button('应用到路牌',()=>{
+   if(closed||!ready(f,status))return
+   try{
+    const row=read()
+    validate(row)
     const fixed=apply(b,row,old)
     closed=true;f.close()
-    message(p,fixed?'已使用固化牌面。':'已更新整牌，下一次开服固化。')
-   }catch(err){status.setData('§c'+(err.message||String(err))+'\n§r未应用，原牌和当前输入已保留。')}
-  })
-  open(tabs[0]);refresh()
+    message(p,result(fixed))
+   }catch(err){status.setData(errorText(err))}
+  },{disabled:invalid,tooltip:'写入牌面内容、配色和安装位置。'})
+  f.spacer()
+  f.button('自定义整牌',()=>{
+   if(closed||!ready(f,status))return
+   next=read();drafts.set(i,next);closed=true;f.close()
+  },{tooltip:'自定义符号、箭头与文字。返回后仍可继续编辑。'})
+  const actions=tools(f,status,()=>{closed=true;f.close()},refs)
+  f.closeButton()
+  open(tabs[0])
   return f.show().catch(err=>console.warn('[LDSign GB form] '+err)).finally(()=>{
-   endProof?.()
+   actions.dispose();endProof?.()
    closed=true
    if(next)system.run(()=>{try{Array.isArray(next)?customForm(next):show(next)}catch(err){done();console.warn('[LDSign GB switch] '+err)}})
    else done()
@@ -1048,8 +1274,13 @@ const editing=new Set()
 world.afterEvents.playerLeave.subscribe(({playerId})=>{editing.delete(playerId);clips.delete(playerId)})
 world.beforeEvents.playerInteractWithBlock.subscribe(e=>{
  const b=e.block,p=e.player
- if(!b.typeId.startsWith('ldsy:gb')&&!b.typeId.startsWith('ldsy:panel')){if(e.isFirstEvent!==false)remember(e);return}
- if(!p.isValid||!p.hasTag('ldsign.edit'))return
+ if(items[e.itemStack?.typeId]&&!permitted(p)){deny(e);return}
+ if(!b.typeId.startsWith('ldsy:gb')&&!b.typeId.startsWith('ldsy:panel')){remember(e);return}
+ if(!p.isValid)return
+ if(!permitted(p)){
+  if(e.isFirstEvent!==false)system.run(()=>message(p,permission))
+  return
+ }
  e.cancel=true
  const id=p.id
  if(e.isFirstEvent===false||editing.has(id))return

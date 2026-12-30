@@ -17,7 +17,7 @@ def bounds(w,h,short):
     return 0,top,w,h-cut,max(4,round(min(w,h-top-cut)*.06))
 
 @lru_cache(maxsize=1)
-def sprites():
+def frames():
     result={'stopbar':indexed(Image.new('L',(16,16),1),'EE2D2D')}
     for (cols,rows),_ in GRIDS.values():
         w,h=cols*64,rows*64
@@ -28,6 +28,9 @@ def sprites():
             gap=max(1,round(min(w,b-t)/60))
             ImageDraw.Draw(a).rounded_rectangle((gap,t+gap,r-gap-1,b-gap-1),max(2,radius-gap),outline=1,width=line)
             result['frame%d%d%d'%(cols,rows,short)]=indexed(a,'FFFFFF')
+    return result
+
+def badge_atlas():
     # Non-overlapping binary colour masks keep the whole frame transparent.
     colors=['FFFFFF','1C7E28','EE2D2D','F4EB35','000000','034CA5']
     font=ImageFont.truetype(str(Path(__file__).parent/'gb/jtbz_A.ttf'),18)
@@ -58,6 +61,13 @@ def sprites():
     pen.rectangle((101,49,120,125),fill=1);pen.rectangle((25,49,44,89),fill=1)
     pen.polygon([(1,60),(35,91),(68,60),(68,84),(35,118),(1,84)],fill=1)
     paste(19,u)
+    return atlas,colors
+
+@lru_cache(maxsize=1)
+def sprites():
+    # The offline canvas samples whole pages. Pack builds only need strips.
+    result=frames().copy()
+    atlas,colors=badge_atlas()
     for j,color in enumerate(colors,1):result['mask'+str(j)]=indexed(atlas.point([int(n==j) for n in range(256)]),color)
     return result
 
@@ -70,10 +80,10 @@ def compose(overlay,c,short):
     return plate
 
 def install(files,pages,pre,plane,word,bits):
-    for k,raw in sprites().items():
+    for k,raw in frames().items():
         pages[k]='textures/guide/'+k
         files['RP/'+pages[k]+'.png']=raw
-    for k in sprites():
+    for k in frames():
         if k.startswith('frame'):
             w,h,short=map(int,k[-3:])
             plane(k,str(w*32),str(h*32),str(w*64),str(h*64),'.0625',

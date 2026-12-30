@@ -81,8 +81,23 @@ def fields(pre,plane,word,bits):
              f'v.step{j}=math.min(v.mw{j}/math.max(1,v.a{j}),v.mh{j}*(v.tag{j}>=32768?0.76:1.12));'
              f'v.start{j}=v.mx{j}+v.dx{j}-v.step{j}*({last}+v.a{j}*0.5-0.5);'
              f'v.sw{j}=math.max(1,math.floor(v.step{j}*(v.tag{j}>=32768?0.94:0.96)+0.5));v.sh{j}=v.mh{j};}};')
-        plane('wipe'+str(j),f'v.mx{j}',f'v.my{j}',f'v.mw{j}',f'v.mh{j}','.1875',f'v.tag{j}>0',
+        visible=f'v.tag{j}>0'
+        if j in (4,5):visible+=f" && v.i!={catalog()[0]['AJ2'][1]['0'][0]}"
+        plane('wipe'+str(j),f'v.mx{j}',f'v.my{j}',f'v.mw{j}',f'v.mh{j}','.1875',visible,
               f'Array.bg[v.rev{j}>0?4:v.ink]',arr=dict(textures={'Array.bg':['Texture.bg'+str(k) for k in [0,1,2,3,5]]}),uvsize=(8,8,1,1))
+    # AJ2 shares existing glyph slots. Two runs of a label use the same
+    # metrics, centred independently on x=160. Reserve a whole pixel gutter.
+    aj=catalog()[0]['AJ2'][1]['0'][0]
+    for j in (0,1,4,5):
+        first=j%4
+        more=first+4
+        maximum,compact,ratio=(17,11,1.72) if first else (46,26,1.03)
+        height,short=(26,18) if first else (44,25)
+        emit(f'v.i=={aj} && v.a{j}>0 ? {{'
+             f'v.step{j}=math.min(v.a{more}>0?{compact}:{maximum},160/math.max(v.a{first},v.a{more}));'
+             f'v.sw{j}=math.max(1,math.min(math.floor(v.step{j})-1,math.floor(v.step{j}*.94)));'
+             f'v.sh{j}=math.min(v.a{more}>0?{short}:{height},math.floor(v.sw{j}*{ratio}+.5));'
+             f'v.start{j}=160-v.step{j}*(v.end{j}-.5*v.a{j}-.5);}};')
     emit('v.end9=v.end8;')
     for j in range(46):
         flag=bits("q.property('ldsy:body')",10+j,2) if j<14 else bits("q.property('ldsy:radius')",5+j-14,2) if j<33 else bits("q.property('ldsy:art')",9+j-33,2)

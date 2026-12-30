@@ -57,6 +57,8 @@ import gb_pack
 installed_gb=packs[0][1]/'scripts/gb_data.js'
 gb_pack.check_index(installed_gb)
 gb_pack.reconcile(guides,log)
+import fascia
+fascia.compile_names(log,guides.fascia,packs[0][1]/'scripts/fascia_index.js')
 del guides  # Release scanned anchors and preview rows before building packs.
 version=bus_version()
 if any(max(e['version'],h['version'])>version for *_,e,h in packs):raise ValueError('downgrade')

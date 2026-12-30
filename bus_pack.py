@@ -128,7 +128,8 @@ def inject_bus(files,textures):
         row=state['slots'][j]
         city=active and row[2:]==['intercity']
         keys=state['tiles'][str(j if active else 0)]
-        for key in set(keys):
+        # Stable registration order keeps the terrain atlas reproducible.
+        for key in sorted(set(keys)):
             name=short[key]
             if name not in textures:
                 textures[name]=dict(textures='textures/blocks/'+name)

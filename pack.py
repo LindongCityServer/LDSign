@@ -21,8 +21,11 @@ def components(i, roads):
     }
 
 
-def build(output=None):
-    src = ROOT / "assets"
+ASSETS = ROOT / "assets"
+def build():
+    import city_shell
+    city_shell.check_layout()
+    src = ASSETS
     files = {p.relative_to(src).as_posix(): p.read_bytes()
              for p in src.rglob("*") if p.is_file() and not p.name.startswith("page")}
     roads = read(ROOT / "order.json")
@@ -63,22 +66,11 @@ def build(output=None):
         files[f"BP/blocks/road{start // 8}.json"] = json.dumps(data, indent=1).encode()
     files["BP/scripts/index.js"] = ("export const roads=" + json.dumps(roads, ensure_ascii=False)).encode()
     files["BP/scripts/main.js"] = (ROOT / "main.js").read_bytes() + b'\nimport "./bus.js"\nimport "./gb.js"\n'
-    out = output or ROOT / "dist"
+    import fascia
+    fascia.inject(files,textures)
+    files["RP/textures/terrain_texture.json"] = json.dumps(atlas, indent=1).encode()
+    out = ROOT / "dist"
     out.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out) as tmp:
-        path = Path(tmp) / "LDSign-Glyphs.mcaddon"
-        with zipfile.ZipFile(path, "w") as z:
-            for key, value in sorted(files.items()):
-                if key.endswith(".json"):
-                    json.loads(value)
-                z.writestr(zipfile.ZipInfo(key), value, zipfile.ZIP_DEFLATED,compresslevel=9)
-        with zipfile.ZipFile(path) as z:
-            if z.testzip() or set(z.namelist()) != set(files):
-                raise ValueError("Archive validation failed")
-        path.replace(out / path.name)
-    print(len(set(r[0] for r in roads)), len(roads), len(files))
-
-
-if __name__ == "__main__":
-    build()
-
+    city_shell.finish(files)
+    city_shell.output(files,out/'LDSign-Glyphs.mcaddon')
+if __name__=='__main__':build()

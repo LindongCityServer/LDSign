@@ -268,4 +268,5 @@ def compile_bus(server,log,world=None,guides=None):
     return revision
 def version():
     from gb_pack import revision as guides
-    return [1,22,21+guides()+len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]
+    from fascia import revision as fascia_revision
+    return [1,22,39+fascia_revision()+guides()+len(json.loads((ROOT/'order.json').read_bytes()))-160+load()['revision']]

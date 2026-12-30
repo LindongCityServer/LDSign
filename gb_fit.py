@@ -84,28 +84,35 @@ def assets():
                 if item not in layouts:layouts.append(item)
                 entry[0]=layouts.index(item)
                 entry[1]=adjusted
-        # Taller bilingual face has its own frame and arrow. Reuse just the
-        # default ink from the original master. Edited fields use live glyphs.
+        # AJ2 uses four 64 px columns. Both label rows centre on x=160,
+        # the compass on x=40. Keep [64,80) clear even with long names.
         from PIL import ImageDraw
         src=Image.open(io.BytesIO(extra[tables['AJ'][1]['0'][1][0]]))
-        face=Image.new('P',(192,128))
+        face=Image.new('P',(256,128))
         face.putpalette(src.getpalette())
         pen=ImageDraw.Draw(face)
-        pen.rounded_rectangle((2,2,189,125),radius=9,outline=1,width=3)
-        pen.polygon([(34,23),(57,49),(57,68),(46,57),(46,103),
-                     (22,103),(22,57),(11,68),(11,49)],fill=1)
-        fields=[[0,73,24,107,42,0],[1,73,78,107,25,0],[2,24,46,21,54,1]]
-        for (_,x,y,w,h,_),box in zip(fields,[(54,9,174,37),(55,39,172,56),(21,20,33,49)]):
-            crop=src.crop(box)
-            if x==73:
-                crop=crop.crop(crop.getbbox())
-                scale=min(w/crop.width,h/crop.height)
-                size=(round(crop.width*scale),round(crop.height*scale))
-            else:size=(w,h)
-            face.paste(crop.resize(size,Image.Resampling.NEAREST),(x+(w-size[0])//2,y+(h-size[1])//2))
+        pen.rounded_rectangle((2,2,253,125),radius=9,outline=1,width=2)
+        pen.polygon([(39,22),(40,22),(63,48),(63,67),(52,56),(52,105),
+                     (27,105),(27,56),(16,67),(16,48)],fill=1)
+        fields=[[0,80,22,160,44,0],[1,80,78,160,28,0],[2,29,44,22,56,1]]
+        # Do not crop the old 3x1 shaft: its left edge leaks into the compass.
+        from gb_studio import glyph
+        from gb_render import MENU
+        def line(text,cx,cy,step,w,h,ink):
+            for k,ch in enumerate(text):
+                if ch==' ':continue
+                x=int(cx+(k-(len(text)-1)/2)*step-w/2+.5)
+                y=cy-h//2
+                mask=glyph(ch).resize((w,h),Image.Resampling.NEAREST)
+                face.paste(ink,(x,y,x+w,y+h),mask)
+        cn,en,heading=[f[1] for f in MENU['AJ2'][3]]
+        line(cn,160,44,46,43,44,1)
+        line(en,160,92,17,15,26,1)
+        line(heading,40,58,22,20,28,0)
+        line(dict(东='E',南='S',西='W',北='N')[heading],40,86,22,19,28,0)
         buf=io.BytesIO()
         face.save(buf,'PNG',bits=1,optimize=True)
         extra['aj2']=buf.getvalue()
         tables['AJ2']=[[],{'0':[len(layouts),['aj2'],fields]}]
-        layouts.append([192,128,[[0,0,192,128,10]]])
+        layouts.append([256,128,[[0,0,256,128,10]]])
         return tables,layouts,extra

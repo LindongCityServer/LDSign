@@ -95,7 +95,8 @@ def compile_rows(new,live=None):
     # Keep the index and slot addresses. Invalidate only pre-atlas junction faces.
     def face_key(row,data):
         if row[0] in ('1','LD') and len(row)==6 and row[5]&(1<<25):return key(b'junction-end-v2\0'+data)
-        if row[0] in ('AJ','AJ2') and len(row) not in (7,8):return key(b'aj-gap-v2\0'+data)
+        if row[0]=='AJ2':return key(b'aj2-wide-v1\0'+data)
+        if row[0]=='AJ' and len(row) not in (7,8):return key(b'aj-gap-v2\0'+data)
         if len(row)==8:return key(b'studio-v1'+data)
         if len(row)==7:return key(b'custom-v1\0'+data)
         return key(b'junction-ink-v2\0'+data) if row[0] in ('1','LD') else key(data) if row[0]=='5' else key(b'field-ink-v3\0'+data)
@@ -282,7 +283,7 @@ def inject(files,textures):
                                for i,val in vs.items() if i!=min(vs)
                                if (delta:={k:v for k,v in val.items() if k not in c or c[k]!=v})]
         put('BP/blocks/'+name+'.json',{'format_version':'1.26.60','minecraft:block':b})
-    vs[0]={'minecraft:geometry':'geometry.ldsy_gb_pin','minecraft:selection_box':True,
+    vs[0]={'ldsy:guide_place':{},'minecraft:geometry':'geometry.ldsy_gb_pin','minecraft:selection_box':True,
         'minecraft:material_instances':{'*':material('gbpin'),'pin':material('gbpin')}}
     def emit_group(j,states):
         block('gb'+str(j),states[min(states)],states if j or len(states)>1 else None)
@@ -464,7 +465,9 @@ def inject(files,textures):
         x,y=index%8*32,index//8*32
         img=icons.crop((x,y,x+32,y+32))
         img.putpalette(bytes.fromhex('034CA5FFFFFF'))
-        out=io.BytesIO();img.save(out,'PNG',bits=1,transparency=0)
+        # Keep the blue field behind white arrows on light and dark DDUI skins.
+        img.info.pop('transparency',None)
+        out=io.BytesIO();img.save(out,'PNG',bits=1)
         files['RP/textures/guide/section'+str(slot)+'.png']=out.getvalue()
     seen=set()
     for _,names in arts:
@@ -525,20 +528,42 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
         return 'Geometry.'+name
     # Share eight horizontal strips across all slots of a single-page font.
     strips={}
+    badges=None
+    empty_masks={}
     def rows(tex):
+        nonlocal badges
         key=tex.split('.')[1]
-        if key not in strips:
+        if key in strips:return strips[key]
+        mask=key.startswith('mask')
+        if mask:
+            from gb_custom import badge_atlas
+            if badges is None:badges=badge_atlas()
+            atlas,colors=badges
+            layer=int(key[4:])
+            lut=[int(n==layer) for n in range(256)]
+        else:
             atlas=Image.open(io.BytesIO(files['RP/'+pages[key]+'.png']))
-            h=atlas.height//8
-            strips[key]=[]
-            for i in range(8):
-                row=atlas.crop((0,i*h,atlas.width,(i+1)*h))
-                buf=io.BytesIO()
-                row.save(buf,'PNG',bits=1)
-                alias=f'{key}_row{i}'
-                pages[alias]='textures/guide/'+alias
-                files['RP/'+pages[alias]+'.png']=buf.getvalue()
-                strips[key].append('Texture.'+alias)
+        h=atlas.height//8
+        strips[key]=[]
+        for i in range(8):
+            alias=f'{key}_row{i}'
+            strips[key].append('Texture.'+alias)
+            row=atlas.crop((0,i*h,atlas.width,(i+1)*h))
+            if mask:
+                # Only badge masks share entity_alphatest and transparent index 0.
+                # Keep all eight controller addresses even for absent colours.
+                row=row.point(lut)
+                if not row.getbbox():
+                    if row.size in empty_masks:
+                        pages[alias]=empty_masks[row.size]
+                        continue
+                    empty_masks[row.size]='textures/guide/'+alias
+                row.putpalette(bytes.fromhex('000000'+colors[layer-1]))
+                row.info['transparency']=0
+            buf=io.BytesIO()
+            row.save(buf,'PNG',bits=1)
+            pages[alias]='textures/guide/'+alias
+            files['RP/'+pages[alias]+'.png']=buf.getvalue()
         return strips[key]
     def control(name,cond,model,tex,arr=None,cell=None,**kwargs):
         # Select the glyph in geometry. RTX can ignore material UV animation
@@ -616,9 +641,6 @@ def preview(files,put,geo,png,arts,layouts,paths,single):
                 dict(textures={'Array.bg':['Texture.bg'+str(k) for k in range(5)]}))
     from gb_words import install
     install(files,put,pre,add,control,bones,pages)
-    for key in strips:
-        if key.startswith('mask'):
-            del files['RP/'+pages.pop(key)+'.png']
     share_rails(files,pages)
     aliases['default']=aliases['plate0']
     put('RP/models/entity/gb.geo.json',{'format_version':'1.12.0','minecraft:geometry':models})

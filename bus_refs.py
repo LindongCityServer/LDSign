@@ -67,12 +67,25 @@ class GuideScan:
     # Consume references in the existing stopped-world pass. Ignore stale palette entries.
     def __init__(self):
         self.complete=False
+        self.fascia=[]
         self.slots=set()
         self.anchors=set()
         self.actors=[]
         # Canonical rows are read-only during reconciliation. Bound distinct keys.
         self._rows={}
     def observe(self,k,v,nb,db=None):
+        if k==b'DynamicProperties' and b'ldsy:fas_' in v:
+            for match in re.finditer(rb'\{"row":\[',v):
+                try:
+                    obj,_=json.JSONDecoder().raw_decode(v[match.start():match.start()+2048].decode('utf8','replace'))
+                    if 'd' in obj:self.fascia.append(obj['row'])
+                except ValueError:pass
+        if b'ldsy:fas_wait_' in v:
+            for match in re.finditer(rb'\{"fascia":',v):
+                try:
+                    item,_=json.JSONDecoder().raw_decode(v[match.start():match.start()+2048].decode('utf8','replace'))
+                    self.fascia.append(item['fascia'])
+                except (ValueError,KeyError):pass
         if b'ldsy:gb' not in v and b'ldsy:panel' not in v:return
         if len(k) in (10,14) and k[-2]==47:
             x,z=struct.unpack_from('<ii',k)
@@ -99,6 +112,7 @@ class GuideScan:
         return [r for pos,r in self.actors if pos in self.anchors]
 
 def scan(server,world,replaced,locations,guides=None):
+    pending=[]
     source=server/'worlds'/world/'db'
     if not (source/'CURRENT').exists():return None,[]
     try:
@@ -106,7 +120,7 @@ def scan(server,world,replaced,locations,guides=None):
         if lib.is_dir() and str(lib) not in sys.path:sys.path.append(str(lib))
         import leveldb,amulet_nbt as nb
         refs={0}
-        pending=[]
+        # Keep decoded requests even if a later block scan fails.
         blocks={}
         replacements={}
         with warnings.catch_warnings():
@@ -162,4 +176,4 @@ def scan(server,world,replaced,locations,guides=None):
         return refs,pending
     except Exception as exc:
         print('[LDSign] retain all bus slots:',exc,flush=True)
-        return None,[]
+        return None,pending

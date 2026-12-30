@@ -5,6 +5,7 @@ const readings={'重庆':'CHONG','长安':'CHANG','长江':'CHANG','长沙':'CHA
 const endings='环城高速公路 高速公路 大马路 快速路 高架路 立交桥 步行街 高速 环路 大道 大街 大路 马路 胡同 隧道 大桥 街 路 巷 弄 道 桥 线'.split(' ').sort((a,b)=>b.length-a.length)
 export function compose(name){
  if(!name.trim())return {error:'填写道路主名称。'}
+ if(/[\x00-\x1f]/.test(name))return {error:'路名请写在一行内。'}
  if(name.length>24)return {error:'主名称最多 24 个字符，请缩短后再保存。'}
  const chars=Array.from(name)
  const slots=chars.map(c=>ids.get(c)??(/^[ -~]$/.test(c)?glyphs.length+1+c.charCodeAt(0)-32:0))

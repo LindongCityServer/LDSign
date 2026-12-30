@@ -163,7 +163,7 @@ def bake():
         atlasmarks.putpalette(bytes.fromhex('000000FFFFFF'))
         atlasmarks.save(D/'marks.png','PNG',bits=1,transparency=0)
         for i in MENU:
-            if i=='AJ2':continue  # gb_fit derives the tall face from AJ after baking.
+            if i=='AJ2':continue  # gb_fit builds the 4x2 signal sign after baking.
             table={};atlas[i]=[axes.get(i,[]),table]
             for row,choice in variants(i):
                 im,info=render.scene(row)
