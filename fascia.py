@@ -325,22 +325,8 @@ def models(files,textures):
             a,b,c,d=max(60,x),max(16,y),min(788,x+128),min(172,y+128)
             plane(a,b,c,d,4.25,'mark',a-60,b-16,c-a,d-b,728,156)
             cubes[-1]['size'][2]=1.5
-            # Merge adjacent exposed edges. A corner can share one cuboid.
-            walls={}
-            for face,dx,dy in [('up',0,-1),('down',0,1),('west',-1,0),('east',1,0)]:
-                for i in range(32):
-                    first=None
-                    for j in range(33):
-                        col,row=(i,j) if dx else (j,i)
-                        u,v=x//4+col+1,y//4+row+1
-                        if j<32 and 1<=u<=224 and cells[u,v] and not cells[u+dx,v+dy]:
-                            if first is None:first=j
-                        elif first is not None:
-                            rect=(i,first,1,j-first) if dx else (first,i,j-first,1)
-                            walls.setdefault(rect,[]).append(face)
-                            first=None
-            from fascia_mesh import pack
-            for (col,row,w,h),faces in pack(walls):
+            from fascia_mesh import outline
+            for (col,row,w,h),faces in outline(cells,x//4+1,y//4+1,32,32):
                 cubes.append(dict(origin=[-8+col/2,16-(row+h)/2,4.25],
                     size=[w/2,h/2,1.5],uv=solid(faces,False)))
         if y:plane(x,192,x+128,244,5.5,'ink',0,0,128,52,128,52)
@@ -348,7 +334,7 @@ def models(files,textures):
             texture_width=128,texture_height=128,visible_bounds_width=2,visible_bounds_height=2,
             visible_bounds_offset=[0,.5,0]),bones=[dict(name='board',pivot=[0,0,0],cubes=cubes)]))
     from fascia_small import compact
-    compact(shapes,SMALL,GEOS,geometry_key,solid)
+    compact(shapes,SMALL,cells,solid)
     # Quantize exported coordinates well below a texel. Keep material bindings explicit.
     def quantize(values):
         return [int(n) if n==int(n) else round(n,5) for n in values]

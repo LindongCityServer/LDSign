@@ -59,3 +59,22 @@ def pack(walls):
         if r is None:r=l+1
         if b is None:b=t+1
         yield (l,t,r-l,b-t),[f]
+
+
+def outline(cells,x,y,width,height):
+    """Read neighbours outside the tile, so tile seams never get end caps."""
+    walls={}
+    for face,dx,dy in [('up',0,-1),('down',0,1),('west',-1,0),('east',1,0)]:
+        lines,length=(width,height) if dx else (height,width)
+        for i in range(lines):
+            first=None
+            for j in range(length+1):
+                col,row=(i,j) if dx else (j,i)
+                u,v=x+col,y+row
+                if j<length and cells[u,v] and not cells[u+dx,v+dy]:
+                    if first is None:first=j
+                elif first is not None:
+                    rect=(i,first,1,j-first) if dx else (first,i,j-first,1)
+                    walls.setdefault(rect,[]).append(face)
+                    first=None
+    yield from pack(walls)

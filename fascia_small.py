@@ -1,14 +1,8 @@
-"""Reuse the original 3-D channel edges and texture on single-row fascia."""
-def compact(shapes,sizes,geos,key,solid):
-    walls=[]
-    for lower in (False,True):
-        for col in range(7):
-            model=shapes[16+geos.index(key(7,col,lower))]
-            for c in model['bones'][0]['cubes']:
-                a,b,z=c['origin']
-                if z!=4.25 or 'north' in c['uv']:continue
-                # Source artwork is centred at 432, 93.
-                walls.append((col*16+a+8-56,b+(0 if lower else 16)-20.375,c))
+"""Pack the entire outline before clipping it to the actual small sign tiles."""
+from fascia_mesh import outline
+
+def compact(shapes,sizes,cells,solid):
+    walls=list(outline(cells,16,5,182,39))
     for w,i in sizes:
         cubes=[]
         for y in (0,3,6,9,12,15):
@@ -33,15 +27,15 @@ def compact(shapes,sizes,geos,key,solid):
         depth=1.5*s
         plane(cx-46.5*s,cy-9.875*s,91*s,19.5*s,6-depth,depth,'mark')
         plane(-8,0,16,6.5,5.75,.125,'ink')
-        for x,y,c in walls:
-            a=cx+s*x
-            b=a+c['size'][0]*s
+        for (x,y,width,h),faces in walls:
+            a=cx+s*(x/2-46.5)
+            b=a+width*s/2
             if b<=-8 or a>=8:continue
-            uv=c['uv'].copy()
+            uv=solid(faces,False)
             if a< -8:uv.pop('east',None)
             if b>8:uv.pop('west',None)
-            if uv:cubes.append(dict(origin=[max(-8,a),cy+y*s,6-depth],
-                size=[min(8,b)-max(-8,a),c['size'][1]*s,depth],uv=uv))
+            if uv:cubes.append(dict(origin=[max(-8,a),cy+(9.625-(y+h)/2)*s,6-depth],
+                size=[min(8,b)-max(-8,a),h*s/2,depth],uv=uv))
         desc=dict(shapes[0]['description'],identifier='geometry.ldsy_fascia'+str(len(shapes)))
         bones=[dict(name='board'+str(j),pivot=[0,0,0],cubes=cubes[j:j+96]) for j in range(0,len(cubes),96)]
         shapes.append(dict(description=desc,bones=bones))

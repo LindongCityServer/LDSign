@@ -63,7 +63,46 @@ def channel_mask(header):
     core=ink.resize(rim.size,Image.Resampling.BOX).point(lambda n:255 if n else 0)
     # Balance the two white margins around the original centre at x=372.
     rim.paste(0,(0,0,5,rim.height))
-    return ImageChops.lighter(rim,core)
+    return smooth_rim(ImageChops.lighter(rim,core))
+
+
+def smooth_rim(mask):
+    """Straighten short steps without removing ink or joining outlines."""
+    filled={(x,y) for y in range(mask.height) for x in range(mask.width) if mask.getpixel((x,y))}
+    ring=[(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)]
+    def corners(x,y):
+        # Vertices with one or three occupied quadrants turn the contour.
+        return sum(
+            sum((i+u,j+v) in filled for u,v in ((0,0),(0,1),(1,0),(1,1)))%2
+            for i in (x-1,x) for j in (y-1,y))
+    # Flood only the exterior. Preserve every enclosed hole pixel for pixel.
+    from PIL import ImageOps, ImageDraw
+    exterior=ImageOps.expand(mask,1,0)
+    ImageDraw.floodfill(exterior,(0,0),128)
+    left,top,right,bottom=mask.getbbox()
+    candidates={(x+dx,y+dy) for x,y in filled for dx,dy in ring[::2]
+                if left<=x+dx<right and top<=y+dy<bottom
+                and exterior.getpixel((x+dx+1,y+dy+1))==128}
+    starts=sorted(candidates)
+    for length in (1,2,3):
+        for x,y in starts:
+            for dx,dy in ((1,0),(0,1)):
+                added=[]
+                gain=0
+                for step in range(length):
+                    i,j=x+step*dx,y+step*dy
+                    if (i,j) in filled or (i,j) not in candidates:break
+                    around=[(i+u,j+v) in filled for u,v in ring]
+                    # A single connected arc keeps holes and islands intact.
+                    if sum(a!=b for a,b in zip(around,around[1:]+around[:1]))!=2:break
+                    if not 2<=sum(around[::2])<=3:break
+                    gain+=2*corners(i,j)-4
+                    filled.add((i,j))
+                    added.append((i,j))
+                if gain<=0 or len(added)!=length:filled.difference_update(added)
+                else:
+                    for pt in added:mask.putpixel(pt,255)
+    return mask
 
 
 def mer(img, on, steel=False):
@@ -76,10 +115,14 @@ def mer(img, on, steel=False):
         # Satin stainless tubing and slightly brighter channel returns.
         rgb[1:4]=[(232,0,107)]*3
         rgb[6]=(232,0,99)
-    palette = img.copy()
-    palette.info.clear()
-    palette.putpalette([n for color in rgb for n in color])
-    return palette.convert("RGB")
+    # MER is opaque data. In particular, index zero must not inherit color alpha.
+    colors=list(dict.fromkeys(rgb[i] for _,i in img.getcolors()))
+    lut=bytes([colors.index(c) if c in colors else 0 for c in rgb]+[0]*240)
+    indexed=Image.frombytes('P',img.size,img.tobytes().translate(lut))
+    indexed.putpalette(bytes(n for c in colors for n in c))
+    out=BytesIO()
+    indexed.save(out,'PNG',bits=1 if len(colors)<=2 else 2 if len(colors)<=4 else 4,optimize=True)
+    return out.getvalue()
 
 
 def apply(bp, rp, only=None):
@@ -122,7 +165,7 @@ def apply(bp, rp, only=None):
                 if on:
                     data[tag] = dict(data[name], textures=dest)
                     updates[dest + ".png"] = raw
-                updates[dest + "_mer.png"] = png(mer(image,on,name=='ldfg'))
+                updates[dest + "_mer.png"] = mer(image,on,name=='ldfg')
                 updates[dest + ".texture_set.json"] = encode({
                     "format_version":"1.16.100",
                     "minecraft:texture_set":{"color":tag, "metalness_emissive_roughness":tag + "_mer"}
