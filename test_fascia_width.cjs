@@ -8,6 +8,11 @@ let onload
 world.afterEvents.worldLoad={subscribe(fn){onload=fn}}
 const system={beforeEvents:{startup:event},run(){},runTimeout(){}}
 const perm={resolve:(typeId,states={})=>({typeId,getState:k=>states[k]})}
+const shapes=new Set(),timers=[]
+const drawer={addShape:t=>shapes.add(t),removeShape:t=>shapes.delete(t)}
+class Text{constructor(loc,label){Object.assign(this,{loc,label})}}
+const preview=Function('world','system','fascia','DebugText','debugDrawer',src+'\nreturn preview')(
+ world,{...system,runTimeout(fn,t){assert.equal(t,300);timers.push(fn)}},fascia,Text,drawer)
 const {slots,saveFascia,key,request,defaults,legacySlots,resolve,cell,retryFascia,placeBetween,dirs}=Function('world','system','BlockPermutation','fascia',src+'\nreturn {slots,saveFascia,key,request,defaults,legacySlots,resolve,cell,retryFascia,placeBetween,dirs}')(world,system,perm,fascia)
 for(let d=0;d<4;d++){
  const map=new Map()
@@ -17,6 +22,23 @@ for(let d=0;d<4;d++){
   return map.get(k)
  }}
  const a=dimension.getBlock({x:0,y:0,z:0})
+ const editor={}
+ const [nx,nz]=dirs[d]
+ preview(editor,a,d,['公司','车队',8,0,1])
+ const [text]=shapes
+ assert.deepEqual(text.loc,{dimension,x:.5+3.5*nz,y:2.45,z:.5-3.5*nx})
+ assert.equal(text.label,'车队\n公司')
+ assert.deepEqual(text.visibleTo,[editor])
+ preview(editor,a,d,['','新车队',1,0,0])
+ timers.shift()()
+ assert.equal(shapes.size,1)
+ assert.equal([...shapes][0].label,'新车队')
+ timers.shift()()
+ assert.equal(shapes.size,0)
+ preview(editor,a,d,defaults)
+ preview(editor,a,d,null)
+ assert.equal(shapes.size,0)
+ timers.shift()()
  function save(row,pending=false){
   const k=key(a),w=request(k)
   const result=saveFascia(a,d,row,props.get(k),props.get(w))
@@ -38,7 +60,7 @@ for(let d=0;d<4;d++){
  save(['尚未生成的公司','测试车队',12,6,1],true)
  save(JSON.parse(props.get(request(key(a)))).restore)
  save(null)
- const [nx,nz]=dirs[d],player={id:'p',sendMessage(){}}
+ const player={id:'p',sendMessage(){}}
  const wall=(u,y)=>dimension.getBlock({x:u*nz-nx,y,z:-u*nx-nz})
  for(const width of [1,2,3,4,5,7,8,9,10,11,12]){
   const h=width<=5?1:2

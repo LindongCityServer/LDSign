@@ -1,3 +1,4 @@
+import {DebugText,debugDrawer} from '@minecraft/debug-utilities'
 import {world,system,BlockPermutation} from '@minecraft/server'
 import {CustomForm,ObservableString,ObservableNumber,ObservableBoolean} from '@minecraft/server-ui'
 import {fascia} from './fascia_index.js'
@@ -264,6 +265,31 @@ function pump(){
  if(waiting.size)system.runTimeout(pump,100)
 }
 
+const previews=new Map()
+function clearPreview(k){
+ const text=previews.get(k)
+ if(!text)return
+ previews.delete(k)
+ try{debugDrawer.removeShape(text)}catch{try{text.setText('')}catch{}}
+}
+function preview(p,a,d,row){
+ const k=key(a)
+ clearPreview(k)
+ if(!row)return
+ const [company,team,w=7,,flip]=row
+ const label=(flip?[team,company]:[company,team]).filter(Boolean).join('\n')
+ if(!label)return
+ const [nx,nz]=dirs[d],offset=(w-1)/2
+ try{
+  const text=new DebugText({dimension:a.dimension,x:a.x+.5+nz*offset,y:a.y+height(w)+.45,z:a.z+.5-nx*offset},label)
+  text.scale=.5
+  text.defaultVisibleToAll=false
+  text.visibleTo=[p]
+  debugDrawer.addShape(text,a.dimension)
+  previews.set(k,text)
+  system.runTimeout(()=>{if(previews.get(k)===text)clearPreview(k)},300)
+ }catch{clearPreview(k)}
+}
 async function edit(p,b,d,existing){
  const wallType=b.typeId
  const a=existing?identify(b):anchor(b,d)
@@ -317,6 +343,7 @@ async function edit(p,b,d,existing){
   if(problem){info.setData(problem);p.sendMessage(problem);return}
   try{
    const result=saveFascia(a,d,value,old,pending)
+   preview(p,a,d,value)
    p.sendMessage(!value?'门头已拆除。':result.pending?'框架已保存，开服后自动更新文字。':'门头已更新。')
    form.close()
   }catch(e){info.setData(String(e))}

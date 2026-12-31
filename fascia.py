@@ -312,13 +312,13 @@ def models(files,textures):
             swap={'east':'west','west':'east'}
             return {swap.get(f,f):dict(uv=[114,1 if steel else 5],uv_size=[12,2],material_instance='*') for f in faces}
         # Square tubes, no internal caps across tiles.
-        for h in ((0,32,64,96,119) if y else (0,32,64,96)):
+        for h in ((0,24,48,72,96,119) if y else (0,26,52,78,104)):
             faces=['north','south','up','down']
             if first:faces.append('west')
             if last:faces.append('east')
             cubes.append(dict(origin=[-8,14.875-h/8,5.75],size=[16,1.125,1.125],uv=solid(faces)))
-        # One upright at each bay and one at the far edge.
-        for px in ([-8,6.875] if last else [-8]):
+        # Split each bay equally, including the narrower end bay.
+        for px in ([-8,-.5625,6.875] if last else [-8,0]):
             cubes.append(dict(origin=[px,0,6.875],size=[1.125,16,1.125],
                 uv=solid(['north','south','east','west','down' if y else 'up'])))
         if mark:

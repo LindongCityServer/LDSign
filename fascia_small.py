@@ -11,12 +11,12 @@ def compact(shapes,sizes,geos,key,solid):
                 walls.append((col*16+a+8-56,b+(0 if lower else 16)-20.375,c))
     for w,i in sizes:
         cubes=[]
-        for y in (0,3.75,7.5,11.25,15):
+        for y in (0,3,6,9,12,15):
             faces=['north','south','up','down']
             if not i:faces.append('west')
             if i==w-1:faces.append('east')
             cubes.append(dict(origin=[-8,y,6],size=[16,1,1],uv=solid(faces)))
-        for px in ([-8,7] if i==w-1 else [-8]):
+        for px in ([-8,-.5,7] if i==w-1 else [-8,0]):
             cubes.append(dict(origin=[px,0,7],size=[1,16,1],uv=solid(['north','south','east','west','down','up'])))
         def plane(a,b,width,h,z,depth,mat):
             l=max(a,-8)
